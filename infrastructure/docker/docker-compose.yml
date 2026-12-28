@@ -1,0 +1,60 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: rhyftwalker
+      POSTGRES_PASSWORD: rhyftwalker
+      POSTGRES_DB: rhyftwalker
+    ports:
+      - "5432:5432"
+    volumes:
+      - rhyftwalker_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rhyftwalker"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Dedicated to pytest, which creates and drops every table. Separate
+  # server, credentials and storage from `postgres`; tmpfs means its data
+  # is discarded when the container stops.
+  postgres-test:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: rhyftwalker_test
+      POSTGRES_PASSWORD: rhyftwalker_test
+      POSTGRES_DB: rhyftwalker_test
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rhyftwalker_test"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ../../backend
+    environment:
+      RHYFTWALKER_DATABASE_URL: postgresql+psycopg://rhyftwalker:rhyftwalker@postgres:5432/rhyftwalker
+      RHYFTWALKER_TEST_DATABASE_URL: postgresql+psycopg://rhyftwalker_test:rhyftwalker_test@postgres-test:5432/rhyftwalker_test
+    ports:
+      # Host 18080 -> container 8000. Changed from 8000:8000 because of a
+      # Windows host port-reservation conflict -- Uvicorn inside the
+      # container still listens on 8000; only the published host port
+      # moved. Keep this mapping; do not revert it to 8000:8000.
+      - "18080:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ../../frontend
+    ports:
+      - "4173:4173"
+    depends_on:
+      - backend
+
+volumes:
+  rhyftwalker_pgdata:

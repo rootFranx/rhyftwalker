@@ -1,0 +1,47 @@
+"""Host CRUD, scoped to an operation."""
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from app.core.db import get_db
+from app.events.bus import record_event
+from app.models.event import EventSource
+from app.repositories.host import HostRepository
+from app.schemas.host import HostCreate, HostRead
+
+router = APIRouter(prefix="/hosts", tags=["hosts"])
+
+
+@router.post("", response_model=HostRead, status_code=201)
+def create_host(payload: HostCreate, db: Session = Depends(get_db)) -> HostRead:
+    repo = HostRepository(db)
+    host = repo.create(
+        operation_id=payload.operation_id,
+        hostname=payload.hostname,
+        primary_role=payload.primary_role,
+        evidence_source=payload.evidence_source,
+    )
+    record_event(
+        db,
+        operation_id=host.operation_id,
+        event_type="host_added",
+        source=EventSource.USER,
+        payload={"host_id": str(host.id), "hostname": host.hostname},
+    )
+    return HostRead.model_validate(host)
+
+
+@router.get("", response_model=list[HostRead])
+def list_hosts(operation_id: uuid.UUID, db: Session = Depends(get_db)) -> list[HostRead]:
+    repo = HostRepository(db)
+    return [HostRead.model_validate(h) for h in repo.list(operation_id=operation_id)]
+
+
+@router.get("/{host_id}", response_model=HostRead)
+def get_host(host_id: uuid.UUID, db: Session = Depends(get_db)) -> HostRead:
+    repo = HostRepository(db)
+    host = repo.get(host_id)
+    if host is None:
+        raise HTTPException(status_code=404, detail="Host not found")
+    return HostRead.model_validate(host)
