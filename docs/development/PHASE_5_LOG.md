@@ -52,6 +52,19 @@ which records it would have seen had they been there. They never write.
   leaves them out and reuses its old object if nothing visible changed, so the
   canvas is not rebuilt.
 
+## What has been verified, and how
+
+| | Ligolo-ng | Chisel |
+| --- | --- | --- |
+| Automated tests with mocked answers | yes | yes |
+| Run against the real tool | yes, v0.9.3 on Linux, isolated Docker lab | **no** |
+| Tunnel states compared with real traffic | "connected" and "stopped" | no |
+| Loss, hang, restart and recovery | real | mocked |
+| Wrong credentials and TLS | real | not applicable / untested |
+
+The browser suite uses a simulated Ligolo-ng, not the real one. Chisel's
+binary was blocked by Microsoft Defender before it could be checked or run.
+
 ## Known limits
 
 - The Chisel adapter has only met mocked answers. The Ligolo-ng one has been

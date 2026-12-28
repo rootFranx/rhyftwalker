@@ -9,7 +9,10 @@ keep working whether or not a tool is connected.
   isolated Docker lab on 2026-12-29. Other versions, Windows proxies, and
   tunnels to real sites have not been tried.
 - **Chisel:** follows the source of v1.13.1 and is tested with mocked answers
-  only. It has not been run against a real server yet.
+  only. It has **not** been run against a real server: Microsoft Defender
+  blocked the official binary (`HackTool:Linux/Chisel`) before it could be
+  checked or started. Treat its log parsing, session detection and state
+  changes as unproven until that has been done.
 
 ## The integrations folder
 

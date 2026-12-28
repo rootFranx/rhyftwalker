@@ -26,7 +26,7 @@ Phase 5 of 10 implemented. What that means concretely:
   `docs/development/PHASE_5_LOG.md`.
 - **Tool adapters:** the Ligolo-ng adapter has been run against the real
   v0.9.3 proxy and agents in an isolated lab. The Chisel adapter has only been
-  tested with mocked replies so far. See `docs/integrations.md`.
+  tested with mocked replies and is not verified against a real server. See `docs/integrations.md`.
 - **Not yet implemented** -- absent, not stubbed: authentication on any
   endpoint; independent tunnel health checks and WebSocket updates
   (Phase 6), so every tunnel state is what a person or its tool reported
