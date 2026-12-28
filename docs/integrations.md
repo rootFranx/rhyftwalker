@@ -3,9 +3,13 @@
 RHYFTWALKER reads these tools and never controls them. Tunnels declared by hand
 keep working whether or not a tool is connected.
 
-**Verification status.** Both adapters follow the tools' source code
-(Ligolo-ng v0.9.3, Chisel v1.13.1) and are tested with mocked answers. Neither
-has been run against a real session yet.
+**Verification status.**
+
+- **Ligolo-ng:** run against the real v0.9.3 proxy and agents on Linux, in an
+  isolated Docker lab on 2026-12-29. Other versions, Windows proxies, and
+  tunnels to real sites have not been tried.
+- **Chisel:** follows the source of v1.13.1 and is tested with mocked answers
+  only. It has not been run against a real server yet.
 
 ## The integrations folder
 
@@ -59,6 +63,19 @@ How state is decided:
 Limits: the API is marked experimental by its author. It keeps listing agents
 that have gone and does not say so, which is why an idle agent is never called
 connected. It does not report the proxy's version, so that stays unknown.
+
+Seen with the real tool:
+
+- When an agent freezes or its network drops silently, Ligolo-ng itself keeps
+  saying "running" until its own keepalive fails, about 40 seconds later.
+  RHYFTWALKER shows connected for as long.
+- After an agent reconnects, Ligolo-ng restores its tunnel and listeners by
+  itself, and RHYFTWALKER follows on the next check.
+- A session is named after the MAC address of the agent's first network card.
+  If that changes, Ligolo-ng lists the same machine twice until the proxy
+  restarts. RHYFTWALKER keeps one host when it can tell, with both tunnels.
+- Restarting the proxy clears its list. The earlier tunnels then become
+  disconnected and stale.
 
 ## Chisel (1.12 or later)
 

@@ -68,8 +68,9 @@ _AGENTS = TypeAdapter(dict[str, Agent])
 _TUNS = TypeAdapter(dict[str, TunInterface])
 _LISTENERS = TypeAdapter(Optional[list[Listener]])
 
-#: Sign-in tokens, kept in memory only. They last an hour.
-_tokens: dict[tuple[uuid.UUID, str, str], str] = {}
+#: Sign-in tokens, kept in memory only. They last an hour, so a token is tied to
+#: every setting it was obtained with: a changed one has to prove itself at once.
+_tokens: dict[tuple[uuid.UUID, str, str, str], str] = {}
 
 
 def _sign_in(client: httpx.Client, context: AdapterContext) -> str:
@@ -94,7 +95,8 @@ def _sign_in(client: httpx.Client, context: AdapterContext) -> str:
 
 
 def _read(client: httpx.Client, context: AdapterContext, path: str, shape: TypeAdapter[Any]) -> Any:
-    key = (context.integration_id, context.config["url"], context.config["username"])
+    config = context.config
+    key = (context.integration_id, config["url"], config["username"], config["password_file"])
     for attempt in range(2):
         token = _tokens.get(key)
         if token is None:

@@ -231,6 +231,16 @@ def test_ligolo_signs_in_again_when_the_token_expires(ligolo_lab) -> None:
     assert ligolo_lab.tool.sign_ins == 2
 
 
+def test_ligolo_changed_password_file_is_tried_at_once(ligolo_lab, integration_files) -> None:
+    """The real proxy's old token stayed valid and hid a wrong new setting."""
+    assert ligolo_lab.poll()["status"] == "online"
+    (integration_files / "other").write_text("not it")
+    for name, message in (("other", "refused the user name or password"), ("gone", "no file")):
+        config = {"url": "http://tool.test:8080", "username": "ligolo", "password_file": name}
+        ligolo_lab.api.patch(f"/integrations/{ligolo_lab.id}", config=config)
+        assert message in ligolo_lab.poll()["last_error"]
+
+
 def test_ligolo_wrong_password_is_explained_and_never_echoed(ligolo_lab, integration_files) -> None:
     (integration_files / "ligolo-password").write_text("wrong-password")
     status = ligolo_lab.poll()
@@ -245,6 +255,50 @@ def test_ligolo_unknown_answers_are_an_error_not_an_empty_list(ligolo_lab, answe
     ligolo_lab.tool.agents = answer
     assert "not in a known form" in ligolo_lab.poll()["last_error"]
     assert ligolo_lab.states() == {"other": "connected"}
+
+
+#: What a real v0.9.3 proxy and agent answered in an isolated lab.
+RECORDED_AGENTS = """{"1": {
+  "Name": "root@edge-agent",
+  "Network": [
+    {"Index": 1, "MTU": 65536, "Name": "lo", "HardwareAddr": "", "Flags": 37,
+     "Addresses": ["127.0.0.1/8", "::1/128"]},
+    {"Index": 2, "MTU": 1500, "Name": "eth0", "HardwareAddr": "b2:b8:99:ec:4c:7b", "Flags": 51,
+     "Addresses": ["10.222.30.2/24"]},
+    {"Index": 3, "MTU": 1500, "Name": "eth1", "HardwareAddr": "e6:d9:1e:70:a2:9c", "Flags": 51,
+     "Addresses": ["10.222.20.3/24"]}],
+  "SessionID": "b2b899ec4c7b", "RemoteAddr": "10.222.20.3:46208",
+  "Interface": "", "Running": false, "Listeners": null}}"""
+RECORDED_INTERFACES = """{"lab0": {"Routes": [
+  {"Destination": "10.222.30.0/24", "Active": true},
+  {"Destination": "fe80::/64", "Active": true}], "Active": true}}"""
+RECORDED_LISTENERS = """[{"ListenerID": 0, "AgentID": 1, "Agent": "root@edge-agent",
+  "RemoteAddr": "10.222.20.3:46208", "SessionID": "b2b899ec4c7b", "Network": "tcp",
+  "ListenerAddr": "0.0.0.0:4444", "RedirectAddr": "127.0.0.1:8080", "Online": true}]"""
+
+
+def test_ligolo_answers_recorded_from_a_real_proxy(ligolo_lab) -> None:
+    tool = ligolo_lab.tool
+    # Just joined: nothing started, no TUN interface, no listener.
+    tool.agents, tool.interfaces, tool.listeners = json.loads(RECORDED_AGENTS), {}, None
+    status = ligolo_lab.poll()
+    assert (status["status"], status["warnings"]) == ("online", [])
+    assert ligolo_lab.states() == {"other": "disconnected"}
+    assert ligolo_lab.hosts()["edge-agent"]["primary_role"] == "unknown"
+    assert {n["cidr"] for n in ligolo_lab.api.get("/networks")} == {"10.222.20.0/24", "10.222.30.0/24"}
+
+    tool.agents["1"].update(Running=True, Interface="lab0")
+    tool.interfaces, tool.listeners = json.loads(RECORDED_INTERFACES), json.loads(RECORDED_LISTENERS)
+    ligolo_lab.poll()
+    assert ligolo_lab.states() == {"other": "connected", "reverse_tunnel": "connected"}
+    assert ligolo_lab.hosts()["edge-agent"]["primary_role"] == "pivot"
+    # The TUN device's own link-local route leads nowhere worth recording.
+    assert [r["destination"] for r in ligolo_lab.api.get("/routing-entries")] == ["10.222.30.0/24"]
+
+    # Stopped by the operator: Ligolo keeps naming the interface.
+    tool.agents["1"]["Running"] = False
+    ligolo_lab.poll()
+    assert ligolo_lab.states() == {"other": "reachable", "reverse_tunnel": "connected"}
 
 
 # --- losing and regaining a tool --------------------------------------------

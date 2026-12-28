@@ -24,9 +24,9 @@ Phase 5 of 10 implemented. What that means concretely:
   ranges you authorise; review of everything found before it counts as
   confirmed; and evidence kept per source. See
   `docs/development/PHASE_5_LOG.md`.
-- **Working against simulated answers only:** the Ligolo-ng and Chisel
-  adapters were written from each tool's source and tested with mocked
-  replies. They have not yet been run against a real session.
+- **Tool adapters:** the Ligolo-ng adapter has been run against the real
+  v0.9.3 proxy and agents in an isolated lab. The Chisel adapter has only been
+  tested with mocked replies so far. See `docs/integrations.md`.
 - **Not yet implemented** -- absent, not stubbed: authentication on any
   endpoint; independent tunnel health checks and WebSocket updates
   (Phase 6), so every tunnel state is what a person or its tool reported
@@ -69,7 +69,7 @@ docker compose -f infrastructure/docker/docker-compose.yml build
 docker compose -f infrastructure/docker/docker-compose.yml exec backend alembic upgrade head
 
 # 3. Run the test suite (unit + integration) against the separate
-#    postgres-test database -- expect 197 passed, 1 non-blocking warning
+#    postgres-test database -- expect 199 passed, 1 non-blocking warning
 docker compose -f infrastructure/docker/docker-compose.yml up -d --wait postgres-test
 docker compose -f infrastructure/docker/docker-compose.yml exec backend pytest -v
 

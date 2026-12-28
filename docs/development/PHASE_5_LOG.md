@@ -54,7 +54,8 @@ which records it would have seen had they been there. They never write.
 
 ## Known limits
 
-- The adapters have only met mocked answers. See `docs/integrations.md`.
+- The Chisel adapter has only met mocked answers. The Ligolo-ng one has been
+  run against v0.9.3 in a lab. See `docs/integrations.md`.
 - Under Docker, "the machine running the backend" is its container. Use the
   collector script for a workstation or pivot.
 - Scans start from the backend. Hosts that drop every probed port are not
