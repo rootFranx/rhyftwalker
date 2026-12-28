@@ -1,0 +1,242 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { useReachability } from "../../api/queries";
+import type { Host, HostRole, Tunnel } from "../../api/types";
+import { Empty, ErrorNote, Fact, Facts, StateMark, Time } from "../../components/common";
+import { hostName, networkName, tunnelKind } from "../../graph/names";
+import { useRecorder } from "../../state/recorder";
+import { useSelection, useWorkspace, useWorkspacePath } from "../../state/workspace";
+
+const ROLE_GROUPS: [HostRole, string][] = [
+  ["operator", "Operators"],
+  ["pivot", "Pivots"],
+  ["target", "Targets"],
+  ["unknown", "Role unknown"],
+];
+
+function TunnelList({ title, tunnels, end }: { title: string; tunnels: Tunnel[]; end: "source_host_id" | "target_host_id" }) {
+  const { hostById } = useWorkspace();
+  const path = useWorkspacePath();
+  return (
+    <div>
+      <h3 className="mb-2 font-medium">{title}</h3>
+      {tunnels.length === 0 && <p className="muted">None recorded.</p>}
+      <ul>
+        {tunnels.map((tunnel) => {
+          const other = tunnel[end];
+          return (
+            <li key={tunnel.id} className="border-b border-blood/50 py-2">
+              <Link className="link" to={path("tunnels", { sel: `tunnel:${tunnel.id}` })}>
+                {other ? hostName(hostById.get(other)) : "listener, no target"}
+              </Link>
+              <div className="mt-0.5 flex flex-wrap gap-x-4 text-xs">
+                <StateMark state={tunnel.state} />
+                <span className="muted font-mono">{tunnelKind(tunnel)}</span>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function Dossier({ host }: { host: Host }) {
+  const { operation, hosts, interfaces, networkById, tunnels, hostById } = useWorkspace();
+  const open = useRecorder();
+  const path = useWorkspacePath();
+  const [, select] = useSelection();
+  const reach = useReachability(operation.id, host.id);
+  const own = interfaces.filter((item) => item.host_id === host.id);
+  const reached = reach.data?.reachable_host_ids.filter((id) => id !== host.id) ?? [];
+
+  return (
+    <article className="max-w-4xl space-y-9 p-6 lg:p-10">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className="break-words text-3xl font-medium tracking-tight">{hostName(host)}</h2>
+          <p className="muted mt-1">
+            {host.primary_role === "unknown" ? "Role not established" : host.primary_role}, evidence: {host.evidence_source}
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <button type="button" className="btn" onClick={() => open({ form: "host-edit", id: host.id })}>
+            Edit
+          </button>
+          <Link className="btn" to={path("topology", { sel: `host:${host.id}` })}>
+            Show on topology
+          </Link>
+        </div>
+      </header>
+
+      <section aria-labelledby="interfaces-heading">
+        <div className="mb-2 flex items-center justify-between">
+          <h3 id="interfaces-heading" className="font-medium">
+            Interfaces
+          </h3>
+          <button type="button" className="btn" onClick={() => open({ form: "interface", hostId: host.id })}>
+            Add interface
+          </button>
+        </div>
+        {own.length === 0 ? (
+          <p className="muted">None recorded. Interfaces place a host on its networks.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left">
+              <thead className="muted border-b border-blood text-xs">
+                <tr>
+                  <th className="py-2 pr-6 font-normal">Address</th>
+                  <th className="py-2 pr-6 font-normal">Name</th>
+                  <th className="py-2 pr-6 font-normal">Network</th>
+                  <th className="py-2 font-normal">
+                    <span className="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {own.map((item) => {
+                  const network = item.network_id ? networkById.get(item.network_id) : undefined;
+                  return (
+                    <tr key={item.id} className="border-b border-blood/50">
+                      <td className="py-2 pr-6 font-mono">{item.ip_address}</td>
+                      <td className="py-2 pr-6 font-mono">{item.interface_name ?? <span className="muted">not recorded</span>}</td>
+                      <td className="py-2 pr-6">
+                        {network ? (
+                          <Link className="link" to={path("topology", { sel: `network:${network.id}` })}>
+                            {networkName(network)}
+                          </Link>
+                        ) : (
+                          <span className="muted">not placed</span>
+                        )}
+                      </td>
+                      <td className="py-1 text-right">
+                        <button type="button" className="btn btn-quiet" aria-label={`Edit ${item.ip_address}`} onClick={() => open({ form: "interface-edit", id: item.id })}>
+                          Edit
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section aria-label="Tunnels" className="grid gap-8 sm:grid-cols-2">
+        <TunnelList title="Tunnels arriving from" end="source_host_id" tunnels={tunnels.filter((t) => t.target_host_id === host.id)} />
+        <TunnelList title="Tunnels leading to" end="target_host_id" tunnels={tunnels.filter((t) => t.source_host_id === host.id)} />
+      </section>
+
+      <section aria-labelledby="reaches-heading">
+        <h3 id="reaches-heading" className="mb-2 font-medium">
+          Reaches {reach.data ? `${reached.length} of ${hosts.length - 1} other hosts` : ""}
+        </h3>
+        {reach.error && <ErrorNote error={reach.error} />}
+        {reached.length > 0 && (
+          <ul className="flex flex-wrap gap-x-5 gap-y-1.5">
+            {reached.map((id) => (
+              <li key={id}>
+                <button type="button" className="link" onClick={() => select({ type: "host", id })}>
+                  {hostName(hostById.get(id))}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {hosts.length > 1 && (
+          <Link className="link mt-3 inline-block" to={path("routes", { from: host.id })}>
+            Analyse routes from here
+          </Link>
+        )}
+      </section>
+
+      <Facts>
+        <Fact name="Recorded">
+          <Time value={host.created_at} age />
+        </Fact>
+        <Fact name="Updated">
+          <Time value={host.updated_at} age />
+        </Fact>
+        <Fact name="ID">
+          <span className="break-all font-mono text-xs">{host.id}</span>
+        </Fact>
+      </Facts>
+    </article>
+  );
+}
+
+export default function HostsPage() {
+  const { hosts, interfaces, hostById } = useWorkspace();
+  const [selection, select] = useSelection();
+  const [query, setQuery] = useState("");
+  const open = useRecorder();
+
+  if (hosts.length === 0) {
+    return (
+      <div className="p-6 lg:p-10">
+        <Empty title="No hosts recorded">
+          <button type="button" className="btn btn-primary" onClick={() => open({ form: "host" })}>
+            Record a host
+          </button>
+        </Empty>
+      </div>
+    );
+  }
+
+  const needle = query.trim().toLowerCase();
+  const addresses = (id: string) => interfaces.filter((i) => i.host_id === id).map((i) => i.ip_address);
+  const matching = hosts.filter((host) =>
+    [hostName(host), ...addresses(host.id)].some((value) => value.toLowerCase().includes(needle)),
+  );
+  const selected = selection?.type === "host" ? hostById.get(selection.id) : undefined;
+
+  return (
+    <div className="grid h-full grid-rows-[minmax(10rem,35%)_minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)] lg:grid-rows-1">
+      <div className="overflow-y-auto border-b border-blood lg:border-b-0 lg:border-r">
+        <div className="sticky top-0 bg-void p-4">
+          <input type="search" aria-label="Filter hosts by name or address" placeholder="Name or address" className="field" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </div>
+        {matching.length === 0 && <p className="muted px-4">No host matches.</p>}
+        {ROLE_GROUPS.map(([role, title]) => {
+          const group = matching.filter((host) => host.primary_role === role);
+          return (
+            group.length > 0 && (
+              <section key={role} className="mb-5">
+                <h3 className="muted px-4 pb-1 text-xs">
+                  {title} ({group.length})
+                </h3>
+                <ul>
+                  {group.map((host) => (
+                    <li key={host.id}>
+                      <button
+                        type="button"
+                        aria-current={host.id === selected?.id || undefined}
+                        onClick={() => select({ type: "host", id: host.id })}
+                        className={`block w-full border-l-2 px-4 py-2 text-left hover:text-gold ${
+                          host.id === selected?.id ? "border-gold bg-blood/40" : "border-transparent"
+                        }`}
+                      >
+                        <span className="block truncate">{hostName(host)}</span>
+                        <span className="muted block truncate font-mono text-xs">
+                          {addresses(host.id).join(", ") || "no address"}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )
+          );
+        })}
+      </div>
+      <div className="min-w-0 overflow-y-auto">
+        {selected ? (
+          <Dossier key={selected.id} host={selected} />
+        ) : (
+          <p className="muted p-6 lg:p-10">Choose a host to see its interfaces, tunnels and reach.</p>
+        )}
+      </div>
+    </div>
+  );
+}

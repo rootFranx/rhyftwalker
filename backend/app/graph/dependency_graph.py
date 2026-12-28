@@ -46,6 +46,8 @@ def build_dependency_graph(session: Session, operation_id: uuid.UUID) -> nx.DiGr
         .all()
     )
     for dependency in dependencies:
+        if str(dependency.depends_on_tunnel_id) not in graph:
+            continue  # belongs to another operation
         graph.add_edge(
             str(dependency.dependent_tunnel_id),
             str(dependency.depends_on_tunnel_id),

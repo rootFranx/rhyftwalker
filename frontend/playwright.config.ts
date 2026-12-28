@@ -1,0 +1,33 @@
+import { defineConfig } from "@playwright/test";
+
+const hostRules = process.env.E2E_HOST_RULES;
+const network = hostRules ? [`--host-resolver-rules=${hostRules}`] : [];
+
+export default defineConfig({
+  testDir: "./e2e",
+  timeout: 60_000,
+  expect: { timeout: 10_000 },
+  forbidOnly: true,
+  fullyParallel: true,
+  workers: 4,
+  reporter: "list",
+  use: {
+    actionTimeout: 10_000,
+    baseURL: "http://localhost:4173",
+    viewport: { width: 1440, height: 900 },
+    screenshot: "only-on-failure",
+  },
+  projects: [
+    {
+      name: "webgl",
+      testIgnore: /no-webgl/,
+      use: { launchOptions: { args: [...network, "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } },
+    },
+    {
+      // A browser that really has no WebGL, rather than a mocked check.
+      name: "no-webgl",
+      testMatch: /no-webgl/,
+      use: { launchOptions: { args: [...network, "--disable-3d-apis"] } },
+    },
+  ],
+});

@@ -1,0 +1,56 @@
+# Disposable full stack for the browser suite. Its own project name, network
+# and in-memory database: it shares nothing with docker-compose.yml, so test
+# records can never reach the development database.
+name: rhyftwalker-e2e
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: rhyftwalker_e2e
+      POSTGRES_PASSWORD: rhyftwalker_e2e
+      POSTGRES_DB: rhyftwalker_e2e
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rhyftwalker_e2e"]
+      interval: 1s
+      timeout: 5s
+      retries: 30
+
+  backend:
+    build:
+      context: ../../backend
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    environment:
+      RHYFTWALKER_DATABASE_URL: postgresql+psycopg://rhyftwalker_e2e:rhyftwalker_e2e@postgres:5432/rhyftwalker_e2e
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
+      interval: 1s
+      timeout: 5s
+      retries: 30
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ../../frontend
+
+  playwright:
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile.e2e
+    ipc: host
+    environment:
+      E2E_API_URL: http://backend:8000/api/v1
+      # The shipped bundle calls localhost, so the browser maps those
+      # addresses onto the services. The production build is tested as is.
+      E2E_HOST_RULES: MAP localhost:4173 frontend:4173,MAP localhost:18080 backend:8000
+    volumes:
+      - ../../frontend/test-results:/e2e/test-results
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_started

@@ -45,6 +45,9 @@ def build_operation_graph(
     for tunnel in tunnels:
         if tunnel.target_host_id is None:
             continue
+        # add_edge would otherwise create a node for another operation's host.
+        if str(tunnel.source_host_id) not in graph or str(tunnel.target_host_id) not in graph:
+            continue
         if tunnel.state == TunnelState.DISCONNECTED and not include_disconnected:
             continue
         cost = _STATE_COST_MULTIPLIER.get(tunnel.state, 4.0) if tunnel.state != TunnelState.DISCONNECTED else 4.0
