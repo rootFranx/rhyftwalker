@@ -28,6 +28,22 @@ export interface Operation {
   created_at: string;
 }
 
+/** All that is left of an operation once deleted. */
+export interface DeletedOperation {
+  operation_id: string;
+  name: string | null;
+  deleted_at: string;
+  deleted_by: string | null;
+  history_kept: boolean;
+  removed: Record<string, number>;
+}
+
+export interface RemovalPreview {
+  name: string;
+  also_removes: { type: RecordType; id: string; name: string }[];
+  blockers: string[];
+}
+
 export interface Host extends Provenance {
   id: string;
   operation_id: string;
@@ -90,6 +106,10 @@ export interface OperationEvent {
   event_type: string;
   payload: Record<string, unknown>;
   source: EventSource;
+  /** Who asked for it. Null for background work and for events logged before this was kept. */
+  actor: string | null;
+  entity_type: string | null;
+  entity_id: string | null;
   occurred_at: string;
   ingested_at: string;
 }

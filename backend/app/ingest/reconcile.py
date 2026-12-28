@@ -32,6 +32,7 @@ from app.ingest.records import (
     Source,
 )
 from app.models.base import Base
+from app.models.dependency import Dependency
 from app.models.event import EventSource
 from app.models.host import Host, HostRole, NetworkInterface
 from app.models.network import Network
@@ -40,15 +41,13 @@ from app.models.routing import RoutingEntry
 from app.models.tunnel import Tunnel, TunnelState, TunnelTechnology, TunnelType
 from app.services.tunnel_state_service import apply_tunnel_state_report
 
-MODELS: dict[EntityType, type[Base]] = {
+MODELS: dict[EntityType, type[Any]] = {
     EntityType.HOST: Host,
     EntityType.NETWORK: Network,
     EntityType.INTERFACE: NetworkInterface,
     EntityType.TUNNEL: Tunnel,
     EntityType.ROUTE: RoutingEntry,
 }
-#: Interfaces and routes come and go with their host, so only these get an event each.
-_ANNOUNCED = {EntityType.HOST, EntityType.NETWORK, EntityType.TUNNEL}
 _GENERIC_HOSTNAMES = {"localhost", "localhost.localdomain", "raspberrypi", "kali", "ubuntu", "debian"}
 
 
@@ -63,7 +62,16 @@ def lock_operation(session: Session, operation_id: uuid.UUID) -> None:
 def jsonable(value: Any) -> Any:
     if isinstance(value, enum.Enum):
         return value.value
+    if isinstance(value, datetime):
+        return value.isoformat()
     return str(value) if isinstance(value, uuid.UUID) else value
+
+
+def snapshot_of(entity: Any) -> dict[str, Any]:
+    """Every recorded value, so the log can still say what a removed record held."""
+    return {
+        column.key: jsonable(getattr(entity, column.key)) for column in entity.__mapper__.column_attrs
+    }
 
 
 def is_blank(value: Any) -> bool:
@@ -80,9 +88,12 @@ def entity_name(session: Session, entity: Base) -> str:
         return entity.ip_address
     if isinstance(entity, RoutingEntry):
         return entity.destination
+    if isinstance(entity, Dependency):
+        ends = [session.get(Tunnel, id_) for id_ in (entity.dependent_tunnel_id, entity.depends_on_tunnel_id)]
+        return " depends on ".join(entity_name(session, end) for end in ends if end)
     assert isinstance(entity, Tunnel)
-    ends = [session.get(Host, id_) for id_ in (entity.source_host_id, entity.target_host_id) if id_]
-    return " → ".join(entity_name(session, end) for end in ends if end)
+    hosts = [session.get(Host, id_) for id_ in (entity.source_host_id, entity.target_host_id) if id_]
+    return " → ".join(entity_name(session, host) for host in hosts if host)
 
 
 def record_entity_event(
@@ -99,6 +110,7 @@ def record_entity_event(
         operation_id=operation_id,
         event_type=event_type,
         source=source,
+        about=entity,
         payload={
             "entity_type": entity_type.value,
             "entity_id": str(entity.id),
@@ -111,7 +123,7 @@ def record_entity_event(
 def _globally_unique_mac(mac: Optional[str]) -> bool:
     """Virtual interfaces invent their own MAC and mark it locally administered.
     Those repeat between machines, so they identify nothing."""
-    return bool(mac) and not int(mac[:2], 16) & 0b10
+    return mac is not None and not int(mac[:2], 16) & 0b10
 
 
 class _Reconciler:
@@ -214,14 +226,12 @@ class _Reconciler:
             self.touched[type_].add(entity.id)
         if created:
             self.counts["created"] += 1
-            if type_ in _ANNOUNCED:
-                self._event("record_discovered", type_, entity)
+            self._event("record_discovered", type_, entity, record=snapshot_of(entity))
             return entity
         returned = entity.stale_since is not None
         if returned:
             entity.stale_since = None
-            if type_ in _ANNOUNCED:
-                self._event("record_seen_again", type_, entity)
+            self._event("record_seen_again", type_, entity)
         changes = self._apply(type_, entity, observation, fields)
         self.counts["updated" if changes or returned else "unchanged"] += 1
         return entity
@@ -255,13 +265,14 @@ class _Reconciler:
                 setattr(entity, name, value)
                 continue
             before = observation.conflicts.get(name)
-            same = before is not None and before["reported"] == jsonable(value)
+            if before is not None and before["reported"] != jsonable(value):
+                before = None
             conflicts[name] = {
                 "recorded": jsonable(current),
                 "reported": jsonable(value),
-                "dismissed": same and before["dismissed"],
+                "dismissed": before is not None and before["dismissed"],
             }
-            if not same:
+            if before is None:
                 self.counts["conflicts"] += 1
                 self._event("observation_conflict", type_, entity, field=name, **conflicts[name])
         if observation.conflicts != conflicts:
@@ -549,8 +560,7 @@ class _Reconciler:
                 self._report_state(entity, TunnelState.DISCONNECTED)
             if not self._seen_by_anyone(type_, observation.entity_id):
                 entity.stale_since = self.now
-                if type_ in _ANNOUNCED:
-                    self._event("record_missing", type_, entity)
+                self._event("record_missing", type_, entity)
 
     def _seen_by_anyone(self, type_: EntityType, entity_id: uuid.UUID) -> bool:
         return (

@@ -388,8 +388,9 @@ export function TunnelStateForm({ id, onSaved }: FormProps & { id: string }) {
   );
 }
 
-export function DependencyForm({ dependentId, onSaved }: FormProps & { dependentId?: string }) {
-  const { tunnels, hostById } = useWorkspace();
+export function DependencyForm({ id, dependentId, onSaved }: FormProps & { id?: string; dependentId?: string }) {
+  const { tunnels, hostById, dependencies } = useWorkspace();
+  const existing = dependencies.find((item) => item.id === id);
   const options = tunnels.map((tunnel) => (
     <option key={tunnel.id} value={tunnel.id}>
       {tunnelEnds(tunnel, hostById)}, {tunnelKind(tunnel)} [{tunnel.id.slice(0, 8)}]
@@ -397,11 +398,11 @@ export function DependencyForm({ dependentId, onSaved }: FormProps & { dependent
   ));
   return (
     <RecordForm
-      submitLabel="Record dependency"
+      submitLabel={existing ? "Save changes" : "Record dependency"}
       onSaved={onSaved}
       request={(form) => ({
-        method: "POST",
-        path: "/dependencies",
+        method: existing ? "PATCH" : "POST",
+        path: existing ? `/dependencies/${existing.id}` : "/dependencies",
         body: {
           dependent_tunnel_id: text(form, "dependent_tunnel_id"),
           depends_on_tunnel_id: text(form, "depends_on_tunnel_id"),
@@ -411,7 +412,7 @@ export function DependencyForm({ dependentId, onSaved }: FormProps & { dependent
     >
       <Field label="This tunnel">
         {(field) => (
-          <select {...field} name="dependent_tunnel_id" className="field" defaultValue={dependentId ?? ""} required>
+          <select {...field} name="dependent_tunnel_id" className="field" defaultValue={existing?.dependent_tunnel_id ?? dependentId ?? ""} required>
             <option value="">Choose a tunnel</option>
             {options}
           </select>
@@ -419,7 +420,7 @@ export function DependencyForm({ dependentId, onSaved }: FormProps & { dependent
       </Field>
       <Field label="Stops working if this one fails">
         {(field) => (
-          <select {...field} name="depends_on_tunnel_id" className="field" required>
+          <select {...field} name="depends_on_tunnel_id" className="field" defaultValue={existing?.depends_on_tunnel_id ?? ""} required>
             <option value="">Choose a tunnel</option>
             {options}
           </select>
@@ -427,7 +428,7 @@ export function DependencyForm({ dependentId, onSaved }: FormProps & { dependent
       </Field>
       <Field label="Because of">
         {(field) => (
-          <select {...field} name="dependency_type" className="field">
+          <select {...field} name="dependency_type" className="field" defaultValue={existing?.dependency_type}>
             <option value="routing">Routing: its traffic travels through the other tunnel</option>
             <option value="process">Process: both run in the same process or session</option>
             <option value="host_availability">Host availability: both need the same host up</option>

@@ -1,7 +1,7 @@
 {
   "name": "rhyftwalker-frontend",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.6.0",
   "type": "module",
   "engines": { "node": ">=22" },
   "scripts": {
@@ -21,7 +21,7 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-force-graph-3d": "^1.29.0",
-    "react-router-dom": "^6.30.0",
+    "react-router-dom": "^7.18.8",
     "three": "^0.180.0",
     "three-spritetext": "^1.9.0"
   },

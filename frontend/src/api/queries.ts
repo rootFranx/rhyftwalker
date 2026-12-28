@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { request } from "./client";
 import type {
+  DeletedOperation,
   Dependency,
   DependencyImpact,
   DiscoveryJob,
@@ -19,6 +20,8 @@ import type {
   Operation,
   OperationEvent,
   Reachability,
+  RecordType,
+  RemovalPreview,
   RouteAlternatives,
   RoutingEntry,
   SinglePointsOfFailure,
@@ -200,6 +203,56 @@ export function useCreateOperation() {
       client.setQueryData<Operation[]>(["operations"], (old) => [...(old ?? []), operation]);
       return client.invalidateQueries({ queryKey: ["operations"] });
     },
+  });
+}
+
+export function useDeletedOperations() {
+  return useQuery({
+    queryKey: ["operations", "deleted"],
+    queryFn: ({ signal }) => request<DeletedOperation[]>("/operations/deleted", { signal }),
+  });
+}
+
+export function useUpdateOperation(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { name?: string; status?: Operation["status"] }) =>
+      request<Operation>(`/operations/${id}`, { method: "PATCH", body }),
+    onSuccess: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: ["operations"] }),
+        client.invalidateQueries({ queryKey: ["op", id] }),
+      ]),
+  });
+}
+
+export function useOperationContents(id: string) {
+  return useQuery({
+    queryKey: ["op", id, "contents"],
+    staleTime: 0,
+    queryFn: ({ signal }) => request<Record<string, number>>(`/operations/${id}/contents`, { signal }),
+  });
+}
+
+export function useDeleteOperation(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { confirm_name: string; erase_history: boolean }) =>
+      request<null>(`/operations/${id}/delete`, { method: "POST", body }),
+    onSuccess: () => {
+      client.removeQueries({ queryKey: ["op", id] });
+      return client.invalidateQueries({ queryKey: ["operations"] });
+    },
+  });
+}
+
+/** Always asked afresh: it is the basis for something that cannot be undone. */
+export function useRemovalPreview(operationId: string, type: RecordType, id: string) {
+  return useQuery({
+    queryKey: ["op", operationId, "removal", type, id],
+    staleTime: 0,
+    gcTime: 0,
+    queryFn: ({ signal }) => request<RemovalPreview>(`/records/${type}/${id}/removal`, { signal }),
   });
 }
 

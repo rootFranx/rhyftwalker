@@ -12,6 +12,8 @@ not belong here at all.
 """
 import itertools
 
+from typing import Any
+
 import networkx as nx
 
 
@@ -19,7 +21,7 @@ class NoPathError(Exception):
     pass
 
 
-def shortest_path(graph: nx.MultiDiGraph, source: str, destination: str) -> dict:
+def shortest_path(graph: "nx.MultiDiGraph[str]", source: str, destination: str) -> dict[str, Any]:
     """Dijkstra shortest path by cost. Raises NoPathError if either node
     is absent from the graph or no path connects them."""
     if source not in graph or destination not in graph:
@@ -48,7 +50,7 @@ def shortest_path(graph: nx.MultiDiGraph, source: str, destination: str) -> dict
     return {"nodes": path_nodes, "hops": hops, "total_cost": total_cost}
 
 
-def reachable_from(graph: nx.MultiDiGraph, source: str) -> set[str]:
+def reachable_from(graph: "nx.MultiDiGraph[str]", source: str) -> set[str]:
     """All hosts reachable from source via directed, cost-weighted edges
     (an edge only exists in the graph if its tunnel is not DISCONNECTED;
     see app.graph.builder)."""
@@ -57,7 +59,7 @@ def reachable_from(graph: nx.MultiDiGraph, source: str) -> set[str]:
     return set(nx.descendants(graph, source)) | {source}
 
 
-def _collapse_to_simple_digraph(graph: nx.MultiDiGraph) -> nx.DiGraph:
+def _collapse_to_simple_digraph(graph: "nx.MultiDiGraph[str]") -> "nx.DiGraph[str]":
     """nx.shortest_simple_paths does not support MultiDiGraph -- confirmed
     directly (it raises NetworkXNotImplemented), unlike nx.dijkstra_path
     above, which handles parallel edges natively. Collapse to a simple
@@ -71,7 +73,7 @@ def _collapse_to_simple_digraph(graph: nx.MultiDiGraph) -> nx.DiGraph:
     two hosts, so collapsing to the cheapest parallel edge per pair
     never hides a genuinely different route.
     """
-    simple: nx.DiGraph = nx.DiGraph()
+    simple: "nx.DiGraph[str]" = nx.DiGraph()
     simple.add_nodes_from(graph.nodes(data=True))
     for u, v, data in graph.edges(data=True):
         if not simple.has_edge(u, v) or data["cost"] < simple[u][v]["cost"]:
@@ -80,8 +82,8 @@ def _collapse_to_simple_digraph(graph: nx.MultiDiGraph) -> nx.DiGraph:
 
 
 def alternative_paths(
-    graph: nx.MultiDiGraph, source: str, destination: str, k: int = 5
-) -> list[dict]:
+    graph: "nx.MultiDiGraph[str]", source: str, destination: str, k: int = 5
+) -> list[dict[str, Any]]:
     """Up to k distinct simple paths from source to destination, ordered
     by increasing total cost (Section 8: k-shortest-simple-paths,
     default k=5, capped to avoid combinatorial blow-up on dense graphs).

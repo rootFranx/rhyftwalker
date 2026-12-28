@@ -16,7 +16,7 @@ from app.models.dependency import Dependency
 from app.models.tunnel import Tunnel
 
 
-def build_dependency_graph(session: Session, operation_id: uuid.UUID) -> nx.DiGraph:
+def build_dependency_graph(session: Session, operation_id: uuid.UUID) -> "nx.DiGraph[str]":
     """Nodes are Tunnel ids (as strings), one per tunnel in the
     operation -- including tunnels with no recorded dependencies either
     way, so a lookup against an isolated tunnel finds an empty node
@@ -26,7 +26,7 @@ def build_dependency_graph(session: Session, operation_id: uuid.UUID) -> nx.DiGr
     graph backwards (ancestors of a failing tunnel) to answer "what
     else breaks."
     """
-    graph: nx.DiGraph = nx.DiGraph()
+    graph: "nx.DiGraph[str]" = nx.DiGraph()
 
     tunnel_ids = (
         session.execute(select(Tunnel.id).where(Tunnel.operation_id == operation_id))

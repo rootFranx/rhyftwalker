@@ -1,4 +1,5 @@
 import { expect, test as base, type APIRequestContext, type Page } from "@playwright/test";
+import { token } from "./session";
 
 export const API = process.env.E2E_API_URL ?? "http://localhost:18080/api/v1";
 
@@ -93,11 +94,12 @@ async function createLab(api: APIRequestContext) {
 export type Lab = Awaited<ReturnType<typeof createLab>>;
 
 export const test = base.extend<{ lab: Lab; errors: string[] }>({
-  lab: async ({ playwright }, provide) => {
-    const api = await playwright.request.newContext();
-    await provide(await createLab(api));
+  request: async ({ playwright }, provide) => {
+    const api = await playwright.request.newContext({ extraHTTPHeaders: { Authorization: `Bearer ${token}` } });
+    await provide(api);
     await api.dispose();
   },
+  lab: async ({ request }, provide) => provide(await createLab(request)),
   // Any uncaught error or console error fails the test that caused it.
   errors: [
     async ({ page }, provide) => {

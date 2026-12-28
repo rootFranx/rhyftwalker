@@ -18,6 +18,7 @@
       disabled:cursor-not-allowed disabled:opacity-40;
   }
   .btn-primary { @apply border-ember bg-ember font-medium text-void hover:border-gold hover:bg-gold; }
+  .btn-danger { @apply border-crimson bg-crimson font-medium text-void hover:border-ivory hover:bg-ivory; }
   .btn-quiet { @apply border-transparent px-1.5 text-ivory/75 hover:border-transparent hover:text-gold; }
   .field {
     @apply w-full min-w-0 border border-blood bg-void px-2.5 py-1.5 text-sm text-ivory

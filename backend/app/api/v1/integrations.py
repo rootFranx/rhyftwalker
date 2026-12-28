@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.api.v1.background import get_integration_files, get_session_factory
 from app.api.v1.validation import require_in_operation, require_operation
 from app.core.db import get_db
+from app.events.bus import require_active
 from app.integrations.service import poll, record_integration_event, retire
 from app.models.event import EventSource
 from app.models.host import Host
@@ -44,7 +45,7 @@ def _get(db: Session, integration_id: uuid.UUID) -> Integration:
 
 
 @router.get("", response_model=list[IntegrationRead])
-def list_integrations(operation_id: uuid.UUID, db: Session = Depends(get_db)) -> list[IntegrationRead]:
+def list_integrations(operation_id: uuid.UUID, db: Session = Depends(get_db, scope="function")) -> list[IntegrationRead]:
     items = db.scalars(
         select(Integration)
         .where(Integration.operation_id == operation_id)
@@ -62,7 +63,7 @@ def list_files(files: Path = Depends(get_integration_files)) -> list[str]:
 
 
 @router.post("", response_model=IntegrationRead, status_code=201)
-def create_integration(payload: IntegrationCreate, db: Session = Depends(get_db)) -> IntegrationRead:
+def create_integration(payload: IntegrationCreate, db: Session = Depends(get_db, scope="function")) -> IntegrationRead:
     require_operation(db, payload.operation_id)
     require_in_operation(db, Host, payload.host_id, payload.operation_id, "Host")
     integration = Integration(
@@ -76,7 +77,7 @@ def create_integration(payload: IntegrationCreate, db: Session = Depends(get_db)
 
 @router.patch("/{integration_id}", response_model=IntegrationRead)
 def update_integration(
-    integration_id: uuid.UUID, payload: IntegrationUpdate, db: Session = Depends(get_db)
+    integration_id: uuid.UUID, payload: IntegrationUpdate, db: Session = Depends(get_db, scope="function")
 ) -> IntegrationRead:
     integration = _get(db, integration_id)
     changes = payload.model_dump(exclude_none=True)
@@ -106,7 +107,7 @@ def update_integration(
 
 
 @router.delete("/{integration_id}", status_code=204)
-def delete_integration(integration_id: uuid.UUID, db: Session = Depends(get_db)) -> None:
+def delete_integration(integration_id: uuid.UUID, db: Session = Depends(get_db, scope="function")) -> None:
     """Its hosts and tunnels stay recorded, marked stale, with connected ones unknown."""
     integration = _get(db, integration_id)
     retire(db, integration, forget=True)
@@ -118,7 +119,7 @@ def delete_integration(integration_id: uuid.UUID, db: Session = Depends(get_db))
 @router.post("/{integration_id}/check", response_model=IntegrationRead)
 def check_integration(
     integration_id: uuid.UUID,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     sessions: Callable[[], Session] = Depends(get_session_factory),
     files: Path = Depends(get_integration_files),
 ) -> IntegrationRead:
@@ -126,6 +127,7 @@ def check_integration(
     integration = _get(db, integration_id)
     if not integration.enabled:
         raise HTTPException(status_code=409, detail="This integration is switched off")
+    require_active(db, integration.operation_id)
     # poll() uses its own sessions, so this one must not hold a stale snapshot.
     db.commit()
     poll(sessions, integration_id, files)

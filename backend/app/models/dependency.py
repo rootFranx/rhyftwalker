@@ -1,12 +1,16 @@
 """Dependency: declares that one tunnel depends on another."""
 import enum
 import uuid
+from typing import TYPE_CHECKING
 
 from sqlalchemy import Enum as SAEnum, ForeignKey
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin, enum_values_callable
+
+if TYPE_CHECKING:
+    from app.models.tunnel import Tunnel
 
 
 class DependencyType(str, enum.Enum):

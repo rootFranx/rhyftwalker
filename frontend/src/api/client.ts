@@ -1,5 +1,9 @@
+import { getSession, setSession } from "./session";
+
+// Not localhost: browsers try ::1 for it first, where another program could be
+// listening in the API's place and would be sent the session.
 export const API_BASE_URL: string =
-  (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "http://localhost:18080";
+  (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "http://127.0.0.1:18080";
 
 export class ApiError extends Error {
   constructor(
@@ -30,10 +34,16 @@ function describeError(body: unknown, status: number): string {
   return `The server answered with status ${status}.`;
 }
 
-export async function request<T>(
-  path: string,
-  options: { method?: "GET" | "POST" | "PATCH" | "DELETE"; body?: unknown; params?: Record<string, ParamValue>; signal?: AbortSignal } = {},
-): Promise<T> {
+interface RequestOptions {
+  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  body?: unknown;
+  params?: Record<string, ParamValue>;
+  signal?: AbortSignal;
+  /** Neither uses the current session nor ends it when refused. */
+  anonymous?: boolean;
+}
+
+async function send(path: string, options: RequestOptions): Promise<Response> {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(options.params ?? {})) {
     if (value === undefined) continue;
@@ -41,11 +51,16 @@ export async function request<T>(
   }
   const suffix = query.size > 0 ? `?${query}` : "";
 
+  const session = options.anonymous ? null : getSession();
   let response: Response;
   try {
     response = await fetch(`${API_BASE_URL}/api/v1${path}${suffix}`, {
       method: options.method ?? "GET",
-      headers: options.body === undefined ? undefined : { "Content-Type": "application/json" },
+      headers: {
+        ...(options.body !== undefined && { "Content-Type": "application/json" }),
+        ...(session && { Authorization: `Bearer ${session}` }),
+      },
+      credentials: "omit",
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: options.signal,
     });
@@ -54,7 +69,25 @@ export async function request<T>(
     throw new ApiError(`Could not reach the backend at ${API_BASE_URL}.`, null);
   }
 
-  const body: unknown = await response.json().catch(() => null);
-  if (!response.ok) throw new ApiError(describeError(body, response.status), response.status);
-  return body as T;
+  if (!response.ok) {
+    // It ended here or in another tab; anything newer than what was sent stays.
+    if (response.status === 401 && session && getSession() === session) setSession(null);
+    throw new ApiError(describeError(await response.json().catch(() => null), response.status), response.status);
+  }
+  return response;
+}
+
+export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const response = await send(path, options);
+  return (await response.json().catch(() => null)) as T;
+}
+
+/** Saves an answer as a file. A plain link could not carry the session. */
+export async function download(path: string, name: string): Promise<void> {
+  const url = URL.createObjectURL(await (await send(path, {})).blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
 }

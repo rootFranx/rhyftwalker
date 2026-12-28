@@ -27,126 +27,102 @@ Phase 5 of 10 implemented. What that means concretely:
 - **Tool adapters:** the Ligolo-ng adapter has been run against the real
   v0.9.3 proxy and agents in an isolated lab. The Chisel adapter has only been
   tested with mocked replies and is not verified against a real server. See `docs/integrations.md`.
-- **Not yet implemented** -- absent, not stubbed: authentication on any
-  endpoint; independent tunnel health checks and WebSocket updates
-  (Phase 6), so every tunnel state is what a person or its tool reported
-  and the interface polls every 15 seconds; the
-  Operation Time Machine (Phase 7); What-if Simulation (Phase 8). Records
-  can be corrected, rejected or merged but not deleted. The `Route`/`RouteStep` tables exist
-  but nothing persists to them.
+- **Protection and upkeep:** sign-in by one-time link, archiving, deletion and
+  removal with a kept history, and backups that are proved to restore. See
+  `docs/security.md` and `docs/operations.md`.
+- **Not yet implemented** -- absent, not stubbed: independent tunnel health
+  checks and WebSocket updates (Phase 6), so every tunnel state is what a
+  person or its tool reported and the interface polls every 15 seconds; the
+  Operation Time Machine (Phase 7); What-if Simulation (Phase 8). The
+  `Route`/`RouteStep` tables exist but nothing persists to them.
 
-## Quick start (Docker Compose)
+## Quick start
+
+Needs Docker with Compose 2.24 or later.
 
 ```bash
-cp .env.example .env
-docker compose -f infrastructure/docker/docker-compose.yml up --build
+docker compose -f infrastructure/docker/docker-compose.yml up -d --build --wait
+docker compose -f infrastructure/docker/docker-compose.yml exec backend rhyftwalker link
 ```
 
-- Backend health check: http://localhost:18080/api/v1/health
-- Backend interactive docs: http://localhost:18080/docs
-- Frontend: http://localhost:4173
+Open the link the second command prints. It signs that browser in and works
+once. The database is created, or backed up and upgraded, by the first command.
 
-On a new database, and after every upgrade, apply the migrations before
-opening the frontend (step 2 below). Every port is published on 127.0.0.1 only, because the API
-has no authentication.
+- Interface: http://127.0.0.1:4173
+- API: http://127.0.0.1:18080 (18080 because Windows reserves 8000 on some
+  machines)
 
-**Note the backend port is 18080, not 8000** -- changed to work around
-a Windows host port-reservation conflict. Uvicorn still listens on 8000
-*inside* the container; only the published host port moved. Keep this
-mapping (`infrastructure/docker/docker-compose.yml`); do not revert it.
+Use `127.0.0.1`, not `localhost`; `docs/security.md` says why.
 
-## Rebuild, migrate, test, verify (exact commands)
+On Windows, close `backups/` and `integrations/` to other accounts on the
+machine. Once is enough:
 
-Run these in order after `docker compose ... up --build` has the
-services healthy:
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/protect-folders.ps1
+```
+
+To stop, leave out `-v`, which would delete the database:
 
 ```bash
-# 1. Rebuild images after a code change (skip if nothing changed since
-#    the last `up --build`)
-docker compose -f infrastructure/docker/docker-compose.yml build
-
-# 2. Apply the database migration
-docker compose -f infrastructure/docker/docker-compose.yml exec backend alembic upgrade head
-
-# 3. Run the test suite (unit + integration) against the separate
-#    postgres-test database -- expect 199 passed, 1 non-blocking warning
-docker compose -f infrastructure/docker/docker-compose.yml up -d --wait postgres-test
-docker compose -f infrastructure/docker/docker-compose.yml exec backend pytest -v
-
-# 4. Verify the API by hand
-curl http://localhost:18080/api/v1/health
-
-curl -X POST http://localhost:18080/api/v1/operations \
-  -H "Content-Type: application/json" \
-  -d '{"name": "Smoke Test Operation"}'
-# -> copy the returned "id" into OPERATION_ID below
-
-curl -X POST http://localhost:18080/api/v1/hosts \
-  -H "Content-Type: application/json" \
-  -d '{"operation_id": "<OPERATION_ID>", "hostname": "operator-01", "primary_role": "operator"}'
-
-curl "http://localhost:18080/api/v1/hosts?operation_id=<OPERATION_ID>"
-
-# Full endpoint reference, including the Phase 3 intelligence
-# endpoints (alternative paths, single points of failure, dependency
-# impact), is in docs/api/endpoints.md -- for example:
-curl "http://localhost:18080/api/v1/routes/alternatives?operation_id=<OPERATION_ID>&source_host_id=<SOURCE_HOST_ID>&destination_host_id=<DEST_HOST_ID>&k=5"
-
-# 5. Tear down. Never add -v: that deletes the database.
 docker compose -f infrastructure/docker/docker-compose.yml down
 ```
 
-If step 3 fails on anything not already called out in
-`docs/development/PHASE_2_LOG.md` or `PHASE_3_LOG.md`, that is new
-information this sandbox-built scaffold could not have caught -- share
-the failure and it gets fixed directly.
+Backup, restore, upgrades, scripts and troubleshooting: `docs/operations.md`.
 
-### Test database isolation
+## Tests
 
-The database tests create and drop every table, so they only run against
-`RHYFTWALKER_TEST_DATABASE_URL`, never `RHYFTWALKER_DATABASE_URL`. Docker
-Compose sets it to the `postgres-test` service, which has its own server,
-credentials and in-memory storage. The database tests stop with an error,
-before changing anything, if that variable is unset, if it names the same
-database as the development URL, or if its database name does not end in
-`_test`. There is no fallback; see `backend/tests/db_safety.py`.
-
-## Frontend checks
-
-With Node 22:
+Every suite runs in its own Compose project with an in-memory database, on a
+network the development database is not part of.
 
 ```bash
-cd frontend
-npm ci
-npm run typecheck
-npm run lint
-npm test
-npm run build
-```
+# Backend: 550 tests, then types and lint
+docker compose -f infrastructure/docker/docker-compose.test.yml run --rm --build tests
+docker compose -f infrastructure/docker/docker-compose.test.yml run --rm tests sh -c "mypy app && ruff check ."
 
-The browser suite runs the production build in Chromium against a complete
-throwaway stack: its own Compose project, network and in-memory database,
-so it cannot reach development data.
+# Interface: types, lint, unit tests
+docker build --target source -t rhyftwalker-frontend-source frontend
+docker run --rm rhyftwalker-frontend-source sh -c "npm run typecheck && npm run lint && npm test"
 
-```bash
+# Browser, against the production build
 docker compose -f infrastructure/docker/docker-compose.e2e.yml build
 docker compose -f infrastructure/docker/docker-compose.e2e.yml run --rm playwright
 docker compose -f infrastructure/docker/docker-compose.e2e.yml down
 ```
 
-Screenshots of each workspace are left in `frontend/test-results/shots`.
+The database tests create and drop every table, so they only run against
+`RHYFTWALKER_TEST_DATABASE_URL`. They stop before changing anything if it is
+unset, names the development database, or its name does not end in `_test`.
+There is no fallback; see `backend/tests/db_safety.py`.
+
+Screenshots from the browser suite are left in `frontend/test-results/shots`.
+
+## Dependencies
+
+Backend packages are pinned with hashes in `backend/requirements*.txt`, written
+by `backend/lock.py`, which also checks them for known vulnerabilities. The
+interface is pinned by `package-lock.json`, and every base image by digest.
 
 ## Local development without Docker
 
-Backend:
+Needs Python 3.12 or later, Node 22 or later and a PostgreSQL 16 server.
+Backups, and so upgrades of a database that is in use, also need PostgreSQL's
+`pg_dump` and `pg_restore` 16 on the PATH.
+
+Backend, in a virtual environment:
 ```bash
 cd backend
 pip install -e ".[dev]"
-cp ../.env.example .env   # edit both database URLs to point at a local Postgres
-createdb rhyftwalker_test # once; pytest drops every table in this database
-alembic upgrade head
-uvicorn app.main:app --reload
-pytest
+cp ../.env.example .env    # edit both database URLs
+createdb rhyftwalker       # once
+createdb rhyftwalker_test  # once; pytest drops every table in this database
+rhyftwalker upgrade
+uvicorn app.main:app --reload --port 18080
+```
+
+In a second terminal, in the same folder and environment:
+```bash
+rhyftwalker link
+pytest                     # needs Linux with iproute2; elsewhere use Docker, above
 ```
 
 Frontend:
@@ -156,3 +132,7 @@ cp .env.example .env
 npm ci
 npm run dev
 ```
+
+The development server runs on another port, which the API refuses until told.
+Uncomment the two lines for it in `backend/.env` before starting the backend.
+Set `RHYFTWALKER_API_DOCS=true` for interactive documentation at `/docs`.

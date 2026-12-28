@@ -6,6 +6,7 @@ import { TrustMark } from "../../components/trust";
 import { hostName, tunnelKind } from "../../graph/names";
 import { TOOL_NAME, IntegrationMark } from "../discovery/ToolsPanel";
 import { EvidenceList, ReviewBar } from "../evidence/Evidence";
+import { RemoveButton } from "../record/RemoveRecord";
 import { useRecorder } from "../../state/recorder";
 import { useSelection, useViewParams, useWorkspace, useWorkspacePath } from "../../state/workspace";
 import { TunnelFacts } from "../inspector/Inspector";
@@ -164,6 +165,7 @@ export default function TunnelsPage() {
                                 <button type="button" className="btn" onClick={() => open({ form: "dependency", dependentId: tunnel.id })}>
                                   Add dependency
                                 </button>
+                                <RemoveButton type="tunnel" id={tunnel.id} record={tunnel} />
                                 <Link className="link mt-1" to={path("topology", { sel: `tunnel:${tunnel.id}` })}>
                                   Show on topology
                                 </Link>

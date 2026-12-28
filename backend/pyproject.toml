@@ -1,14 +1,16 @@
 [project]
 name = "rhyftwalker-backend"
-version = "0.1.0"
+version = "0.6.0"
 description = "RHYFTWALKER backend: network pivoting intelligence & operations platform"
 requires-python = ">=3.12"
+# Exact versions and hashes of these and everything they need are in
+# requirements.txt and requirements-dev.txt, written by lock.py.
 dependencies = [
-    "fastapi>=0.115,<0.116",
-    "uvicorn[standard]>=0.32,<0.33",
+    "fastapi>=0.170,<0.171",
+    "uvicorn[standard]>=0.58,<0.59",
     "pydantic>=2.9,<3",
     "pydantic-settings>=2.6,<3",
-    "sqlalchemy>=2.0,<3",
+    "sqlalchemy>=2.1,<3",
     "alembic>=1.13,<2",
     "psycopg[binary]>=3.2,<4",
     "networkx>=3.3,<4",
@@ -17,11 +19,14 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=8.3,<9",
-    "pytest-asyncio>=0.24,<0.25",
+    "pytest>=9.2,<10",
     "ruff>=0.7,<0.8",
-    "mypy>=1.13,<2",
+    "mypy>=1.20,<2",
+    "types-networkx>=3.7,<4",
 ]
+
+[project.scripts]
+rhyftwalker = "app.cli:main"
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -38,6 +43,13 @@ target-version = "py312"
 [tool.mypy]
 python_version = "3.12"
 strict = true
+
+[[tool.mypy.overrides]]
+# Also runs on its own under Python 3.8, on Windows and Linux.
+module = "app.discovery.collect_local"
+allow_untyped_defs = true
+allow_untyped_calls = true
+disable_error_code = ["attr-defined", "var-annotated"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -42,6 +42,7 @@ def record_job_event(session: Session, job: DiscoveryJob, event_type: str, sourc
         operation_id=job.operation_id,
         event_type=event_type,
         source=source,
+        about=job,
         payload={
             "job_id": str(job.id),
             "kind": job.kind.value,
@@ -152,7 +153,7 @@ class JobRunner:
                 session.commit()
 
     def _local(self, job_id: uuid.UUID) -> None:
-        report = LocalReport.model_validate(collect())
+        report = LocalReport.model_validate(collect())  # type: ignore[no-untyped-call]
         with self._sessions() as session:
             job = session.get(DiscoveryJob, job_id)
             if job is None:
@@ -173,7 +174,7 @@ class JobRunner:
         with self._sessions() as session:
             job = session.get(DiscoveryJob, job_id)
             fingerprint = scope_fingerprint(session, job.scope_id) if job else ()
-            if job is None or not fingerprint:
+            if job is None or job.scope_id is None or not fingerprint:
                 raise CollectionError("The scope was removed or switched off before this started.")
             cidr, exclusions, network_id = fingerprint
             scope_id = job.scope_id

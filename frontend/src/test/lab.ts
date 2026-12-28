@@ -1,4 +1,5 @@
 import type {
+  DeletedOperation,
   Dependency,
   DiscoveryJob,
   DiscoveryScope,
@@ -167,6 +168,9 @@ export const event = (id: number, event_type: string, payload: Record<string, un
   event_type,
   payload,
   source: "user",
+  actor: null,
+  entity_type: null,
+  entity_id: null,
   occurred_at: AT,
   ingested_at: AT,
 });
@@ -185,6 +189,7 @@ export function createLab() {
     scopes: [] as DiscoveryScope[],
     jobs: [] as DiscoveryJob[],
     integrations: [] as Integration[],
+    deleted: [] as DeletedOperation[],
     files: ["chisel.log", "ligolo-password"],
     events: [
       event(2, "tunnel_state_reported", {

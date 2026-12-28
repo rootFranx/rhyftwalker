@@ -10,7 +10,7 @@ import "./index.css";
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     {/* View state is in the URL, so its updates must not be deferred: a checkbox would lag behind the click. */}
-    <BrowserRouter future={{ v7_startTransition: false, v7_relativeSplatPath: true }}>
+    <BrowserRouter useTransitions={false}>
       <App />
     </BrowserRouter>
   </React.StrictMode>,

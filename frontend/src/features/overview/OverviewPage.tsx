@@ -9,7 +9,7 @@ import { STATE_COLOR } from "../../render/palette";
 import { IntegrationMark } from "../discovery/ToolsPanel";
 import { useRecorder } from "../../state/recorder";
 import { useViewParams, useWorkspace, useWorkspacePath } from "../../state/workspace";
-import { describeEvent } from "../events/describe";
+import { describeEvent, namesInLog } from "../events/describe";
 
 const STATES: TunnelState[] = ["connected", "reachable", "unknown", "disconnected"];
 const plural = (count: number, noun: string, many = `${noun}s`) => `${count} ${count === 1 ? noun : many}`;
@@ -279,6 +279,7 @@ function RecentEvents() {
   const workspace = useWorkspace();
   const path = useWorkspacePath();
   const events = useEvents(workspace.operation.id);
+  const past = namesInLog(events.data?.pages[0] ?? []);
   return (
     <section aria-labelledby="recent-heading" className="lg:col-span-2">
       <h2 id="recent-heading" className="heading mb-2">
@@ -289,7 +290,7 @@ function RecentEvents() {
         {events.data?.pages[0].slice(0, 6).map((event) => (
           <li key={event.id} className="grid gap-x-6 py-1.5 sm:grid-cols-[11rem_minmax(0,1fr)]">
             <Time value={event.occurred_at} />
-            <span className="min-w-0 break-words">{describeEvent(event, workspace).summary}</span>
+            <span className="min-w-0 break-words">{describeEvent(event, workspace, past).summary}</span>
           </li>
         ))}
       </ol>

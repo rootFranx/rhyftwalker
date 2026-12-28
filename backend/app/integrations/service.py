@@ -16,7 +16,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.events.bus import record_event
+from app.events.bus import ArchivedOperationError, record_event, require_active
 from app.ingest.reconcile import MODELS, reconcile, source_lost
 from app.ingest.records import Source
 from app.integrations import chisel, ligolo
@@ -47,6 +47,7 @@ def record_integration_event(
         operation_id=integration.operation_id,
         event_type=event_type,
         source=source,
+        about=integration,
         payload={
             "integration_id": str(integration.id),
             "kind": integration.kind.value,
@@ -65,7 +66,7 @@ def poll(
     """Never raises: whatever goes wrong is recorded on the integration."""
     with sessions() as session:
         integration = session.get(Integration, integration_id)
-        if integration is None or not integration.enabled:
+        if integration is None or not integration.enabled or _archived(session, integration):
             return
         context = AdapterContext(
             integration_id=integration.id,
@@ -105,12 +106,20 @@ def poll(
             session.commit()
 
 
+def _archived(session: Session, integration: Integration) -> bool:
+    try:
+        require_active(session, integration.operation_id)
+    except ArchivedOperationError:
+        return True
+    return False
+
+
 def _still_current(session: Session, context: AdapterContext) -> Optional[Integration]:
     """None if it was edited, switched off or removed while the tool was being read."""
     integration = session.scalars(
         select(Integration).where(Integration.id == context.integration_id).with_for_update()
     ).one_or_none()
-    if integration is None or not integration.enabled:
+    if integration is None or not integration.enabled or _archived(session, integration):
         return None
     unchanged = integration.config == context.config and integration.host_id == context.host_id
     return integration if unchanged else None

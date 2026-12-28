@@ -10,7 +10,7 @@ tunnel; nothing here blocks that split.
 import enum
 import uuid
 from datetime import datetime
-from typing import Optional
+from typing import Optional, TYPE_CHECKING
 
 from sqlalchemy import DateTime, Enum as SAEnum, ForeignKey, Integer, String
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
@@ -18,6 +18,11 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin, enum_values_callable
 from app.models.provenance import ProvenanceMixin
+
+if TYPE_CHECKING:
+    from app.models.dependency import Dependency
+    from app.models.host import Host
+    from app.models.operation import Operation
 
 
 class TunnelType(str, enum.Enum):

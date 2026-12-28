@@ -1,9 +1,8 @@
-"""Read-only access to the Event log (audit trail + future Time Machine
-substrate)."""
+"""Read-only access to the event log."""
 import uuid
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select
+from sqlalchemy import Text, cast, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
@@ -20,9 +19,18 @@ def list_events(
     before_id: int | None = Query(
         default=None, ge=1, description="Return only events older than this event id."
     ),
-    db: Session = Depends(get_db),
+    record_id: uuid.UUID | None = Query(
+        default=None, description="Return only events that mention this record, even if it is gone."
+    ),
+    db: Session = Depends(get_db, scope="function"),
 ) -> list[EventRead]:
+    """Also answers for an operation that has been deleted, if its history was kept."""
     stmt = select(Event).where(Event.operation_id == operation_id)
+    if record_id is not None:
+        # Events older than entity_id name their record in the payload only.
+        stmt = stmt.where(
+            or_(Event.entity_id == record_id, cast(Event.payload, Text).contains(str(record_id)))
+        )
     if before_id is not None:
         stmt = stmt.where(Event.id < before_id)
     stmt = stmt.order_by(Event.id.desc()).limit(limit)

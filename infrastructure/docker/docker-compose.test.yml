@@ -1,0 +1,45 @@
+# Backend tests, type checking and lint. A project of its own: it shares no
+# network, volume or credentials with docker-compose.yml, so nothing here can
+# reach the development database.
+#
+#   docker compose -f infrastructure/docker/docker-compose.test.yml run --rm --build tests
+name: rhyftwalker-test
+
+services:
+  postgres-test:
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    environment:
+      POSTGRES_USER: rhyftwalker_test
+      POSTGRES_PASSWORD: rhyftwalker_test
+      POSTGRES_DB: rhyftwalker_test
+    # Speed only: this data is thrown away.
+    command: ["postgres", "-c", "fsync=off", "-c", "full_page_writes=off"]
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U rhyftwalker_test"]
+      interval: 1s
+      timeout: 5s
+      retries: 30
+
+  tests:
+    build:
+      context: ../../backend
+      target: test
+    init: true
+    environment:
+      # The development database's name, which the tests must refuse to use. The
+      # server does not exist here, so even a mistake could not connect to it.
+      RHYFTWALKER_DATABASE_URL: postgresql+psycopg://nobody:nothing@development.invalid:5432/rhyftwalker
+      RHYFTWALKER_TEST_DATABASE_URL: postgresql+psycopg://rhyftwalker_test:rhyftwalker_test@postgres-test:5432/rhyftwalker_test
+      # The source folder is not writable for them.
+      MYPY_CACHE_DIR: /tmp/mypy
+      RUFF_CACHE_DIR: /tmp/ruff
+      PYTEST_ADDOPTS: -o cache_dir=/tmp/pytest
+    depends_on:
+      postgres-test:
+        condition: service_healthy
+
+networks:
+  default:
+    internal: true

@@ -1,4 +1,5 @@
 """Shared declarative base and mixins for all ORM models."""
+import enum
 import uuid
 from datetime import datetime
 
@@ -26,7 +27,7 @@ class TimestampMixin:
     )
 
 
-def enum_values_callable(enum_cls: type) -> list[str]:
+def enum_values_callable(enum_cls: type[enum.Enum]) -> list[str]:
     """Use each Python Enum member's *value* (e.g. "active"), not its
     *name* (e.g. "ACTIVE"), as the set of labels SQLAlchemy sends to
     Postgres for a ``sqlalchemy.Enum`` column.

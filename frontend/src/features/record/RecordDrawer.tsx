@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { RecordRequest } from "../../state/recorder";
+import { useWorkspace } from "../../state/workspace";
 import { HostMergeForm, IntegrationForm, NetworkMergeForm, ScopeEditForm, ScopeForm } from "./sourceForms";
 import {
   DependencyForm,
@@ -21,6 +22,7 @@ const TITLES: Record<RecordRequest["form"], string> = {
   "tunnel-edit": "Edit tunnel",
   "tunnel-state": "Report tunnel state",
   dependency: "Record a dependency",
+  "dependency-edit": "Correct dependency",
   "host-merge": "Merge two hosts",
   "network-merge": "Merge two networks",
   scope: "Authorise a range",
@@ -51,6 +53,8 @@ function Form({ request, onSaved }: { request: RecordRequest; onSaved: () => voi
       return <TunnelStateForm id={request.id} onSaved={onSaved} />;
     case "dependency":
       return <DependencyForm dependentId={request.dependentId} onSaved={onSaved} />;
+    case "dependency-edit":
+      return <DependencyForm id={request.id} onSaved={onSaved} />;
     case "host-merge":
       return <HostMergeForm id={request.id} onSaved={onSaved} />;
     case "network-merge":
@@ -68,6 +72,7 @@ function Form({ request, onSaved }: { request: RecordRequest; onSaved: () => voi
 
 export function RecordDrawer({ request, onClose }: { request: RecordRequest; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const { operation } = useWorkspace();
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
@@ -88,7 +93,11 @@ export function RecordDrawer({ request, onClose }: { request: RecordRequest; onC
             Close
           </button>
         </header>
-        <Form request={request} onSaved={() => dialog.current?.close()} />
+        {operation.status === "archived" ? (
+          <p>This operation is archived, so nothing in it can be changed. Restore it from the list of operations first.</p>
+        ) : (
+          <Form request={request} onSaved={() => dialog.current?.close()} />
+        )}
       </div>
     </dialog>
   );

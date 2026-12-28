@@ -178,7 +178,13 @@ function LoadedShell({ operation }: { operation: Operation }) {
                 </button>
               </span>
             ) : null}
-            {value && <RecordMenu onChoose={setRecording} />}
+            {operation.status === "archived" ? (
+              <span className="border border-gold px-2.5 py-1 text-xs text-gold" title="Restore it from All operations to make changes. Its tools are not being checked.">
+                Archived, read-only
+              </span>
+            ) : (
+              value && <RecordMenu onChoose={setRecording} />
+            )}
           </div>
         </header>
         <nav ref={nav} aria-label="Workspaces" className="flex overflow-x-auto border-b border-blood md:flex-col md:border-b-0 md:border-r md:py-3">

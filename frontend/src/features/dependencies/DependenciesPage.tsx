@@ -1,6 +1,8 @@
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { useImpact } from "../../api/queries";
+import { useImpact, useWrite } from "../../api/queries";
+import type { Dependency } from "../../api/types";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Empty, ErrorNote, Loading, StateMark } from "../../components/common";
 import { assembleDependencies } from "../../graph/assemble";
 import { impactEmphasis, toneOf } from "../../graph/emphasis";
@@ -14,6 +16,37 @@ import { useSelection, useWorkspace, useWorkspacePath } from "../../state/worksp
 const COLUMN = 330;
 const ROW = 90;
 const LINE = { routing: "solid", process: "dashed", host_availability: "dotted" } as const;
+
+function DependencyActions({ dependency, name }: { dependency: Dependency; name: string }) {
+  const { operation } = useWorkspace();
+  const open = useRecorder();
+  const write = useWrite(operation.id);
+  const [asking, setAsking] = useState(false);
+  if (operation.status === "archived") return null;
+  return (
+    <div className="-ml-1.5 flex gap-1">
+      <button type="button" className="btn btn-quiet" aria-label={`Correct dependency on ${name}`} onClick={() => open({ form: "dependency-edit", id: dependency.id })}>
+        Correct
+      </button>
+      <button type="button" className="btn btn-quiet" aria-label={`Remove dependency on ${name}`} onClick={() => setAsking(true)}>
+        Remove
+      </button>
+      {asking && (
+        <ConfirmDialog
+          title={`Remove the dependency on ${name}?`}
+          action="Remove dependency"
+          ready
+          busy={write.isPending}
+          error={write.error}
+          onConfirm={() => write.mutate({ method: "DELETE", path: `/dependencies/${dependency.id}` })}
+          onClose={() => setAsking(false)}
+        >
+          <p>Both tunnels stay. A failure of {name} will no longer count against this one.</p>
+        </ConfirmDialog>
+      )}
+    </div>
+  );
+}
 
 export default function DependenciesPage() {
   const { operation, tunnels, dependencies, tunnelById, hostById } = useWorkspace();
@@ -154,6 +187,7 @@ export default function DependenciesPage() {
                           {tunnelEnds(tunnel, hostById)}
                         </button>{" "}
                         <span className="muted">for {words(dependency.dependency_type)}</span>
+                        <DependencyActions dependency={dependency} name={tunnelEnds(tunnel, hostById)} />
                       </li>
                     )
                   );

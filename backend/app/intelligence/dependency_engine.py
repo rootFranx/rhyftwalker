@@ -8,7 +8,7 @@ app.intelligence.route_engine and app.intelligence.spof use.
 import networkx as nx
 
 
-def dependency_impact(graph: nx.DiGraph, tunnel_id: str) -> set[str]:
+def dependency_impact(graph: "nx.DiGraph[str]", tunnel_id: str) -> set[str]:
     """All tunnels, directly or transitively, impacted if `tunnel_id`
     fails -- every tunnel with a DEPENDS_ON path reaching tunnel_id.
 

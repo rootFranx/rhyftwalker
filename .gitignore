@@ -9,8 +9,10 @@
 /integrations/*
 !/integrations/README.md
 
-# Database backups and dumps
-backups/
+# Database backups and dumps. The folder itself is kept, so that Docker does not
+# create it as root.
+/backups/*
+!/backups/.gitkeep
 *.sql
 *.dump
 

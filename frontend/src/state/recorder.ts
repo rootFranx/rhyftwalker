@@ -12,6 +12,7 @@ export type RecordRequest =
   | { form: "tunnel-edit"; id: string }
   | { form: "tunnel-state"; id: string }
   | { form: "dependency"; dependentId?: string }
+  | { form: "dependency-edit"; id: string }
   | { form: "host-merge"; id: string }
   | { form: "network-merge"; id: string }
   | { form: "scope"; networkId?: string }

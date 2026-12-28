@@ -7,7 +7,7 @@ specific (the route-analysis query, the stale-aware tunnel state update)
 belongs in its own service/repository, not bolted onto this base class.
 """
 import uuid
-from typing import Generic, TypeVar
+from typing import Any, Generic, TypeVar
 
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
@@ -26,10 +26,11 @@ class CRUDRepository(Generic[ModelT]):
     def get(self, id_: uuid.UUID) -> ModelT | None:
         return self.session.get(self.model, id_)
 
-    def _oldest_first(self, stmt: Select[tuple[ModelT]]) -> list[ModelT]:
+    def _oldest_first(self, stmt: Select[ModelT]) -> list[ModelT]:
         """Without an ORDER BY, PostgreSQL may move a row in the results whenever it is updated."""
         # Defined above list(), which hides the builtin from annotations after it.
-        stmt = stmt.order_by(self.model.created_at, self.model.id)
+        model: Any = self.model
+        stmt = stmt.order_by(model.created_at, model.id)
         return list(self.session.execute(stmt).scalars().all())
 
     def list(self, **filters: object) -> list[ModelT]:

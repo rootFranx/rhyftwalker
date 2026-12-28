@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.integrations.service import poll
 from app.models.integration import Integration
+from app.models.operation import Operation, OperationStatus
 
 logger = logging.getLogger(__name__)
 _TICK_SECONDS = 1.0
@@ -62,7 +63,11 @@ class IntegrationPoller:
     def _schedule(self) -> None:
         now = datetime.now(timezone.utc)
         with self._sessions() as session:
-            enabled = session.scalars(select(Integration).where(Integration.enabled)).all()
+            enabled = session.scalars(
+                select(Integration)
+                .join(Operation, Integration.operation_id == Operation.id)
+                .where(Integration.enabled, Operation.status == OperationStatus.ACTIVE)
+            ).all()
             due = [item.id for item in enabled if is_due(item, now)]
         for id_ in due:
             with self._lock:

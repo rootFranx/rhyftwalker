@@ -3,6 +3,7 @@ import ipaddress
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import PlainTextResponse
@@ -50,6 +51,7 @@ def _scope_event(db: Session, scope: DiscoveryScope, event_type: str, **payload:
         operation_id=scope.operation_id,
         event_type=event_type,
         source=EventSource.USER,
+        about=scope,
         payload={
             "scope_id": str(scope.id),
             "network_id": str(scope.network_id),
@@ -61,7 +63,7 @@ def _scope_event(db: Session, scope: DiscoveryScope, event_type: str, **payload:
 
 
 @router.get("/scopes", response_model=list[ScopeRead])
-def list_scopes(operation_id: uuid.UUID, db: Session = Depends(get_db)) -> list[ScopeRead]:
+def list_scopes(operation_id: uuid.UUID, db: Session = Depends(get_db, scope="function")) -> list[ScopeRead]:
     scopes = db.scalars(
         select(DiscoveryScope)
         .where(DiscoveryScope.operation_id == operation_id)
@@ -71,7 +73,7 @@ def list_scopes(operation_id: uuid.UUID, db: Session = Depends(get_db)) -> list[
 
 
 @router.post("/scopes", response_model=ScopeRead, status_code=201)
-def create_scope(payload: ScopeCreate, db: Session = Depends(get_db)) -> ScopeRead:
+def create_scope(payload: ScopeCreate, db: Session = Depends(get_db, scope="function")) -> ScopeRead:
     require_operation(db, payload.operation_id)
     rules = _rules(payload.cidr, payload.exclusions)
     if payload.network_id is None:
@@ -83,7 +85,7 @@ def create_scope(payload: ScopeCreate, db: Session = Depends(get_db)) -> ScopeRe
         network = require_in_operation(
             db, Network, payload.network_id, payload.operation_id, "Network"
         )
-        whole = ipaddress.ip_network(network.cidr)
+        whole: Any = ipaddress.ip_network(network.cidr)
         if rules.network.version != whole.version or not rules.network.subnet_of(whole):
             raise HTTPException(
                 status_code=422, detail=f"{rules.network} is not inside {network.cidr}"
@@ -115,7 +117,7 @@ def _get_scope(db: Session, scope_id: uuid.UUID) -> DiscoveryScope:
 
 @router.patch("/scopes/{scope_id}", response_model=ScopeRead)
 def update_scope(
-    scope_id: uuid.UUID, payload: ScopeUpdate, db: Session = Depends(get_db)
+    scope_id: uuid.UUID, payload: ScopeUpdate, db: Session = Depends(get_db, scope="function")
 ) -> ScopeRead:
     scope = _get_scope(db, scope_id)
     if payload.exclusions is not None:
@@ -130,7 +132,7 @@ def update_scope(
 
 
 @router.delete("/scopes/{scope_id}", status_code=204)
-def delete_scope(scope_id: uuid.UUID, db: Session = Depends(get_db)) -> None:
+def delete_scope(scope_id: uuid.UUID, db: Session = Depends(get_db, scope="function")) -> None:
     """Withdraws the authorisation. What was discovered under it stays recorded."""
     scope = _get_scope(db, scope_id)
     _scope_event(db, scope, "scope_removed")
@@ -139,7 +141,7 @@ def delete_scope(scope_id: uuid.UUID, db: Session = Depends(get_db)) -> None:
 
 
 @router.get("/jobs", response_model=list[JobRead])
-def list_jobs(operation_id: uuid.UUID, db: Session = Depends(get_db)) -> list[JobRead]:
+def list_jobs(operation_id: uuid.UUID, db: Session = Depends(get_db, scope="function")) -> list[JobRead]:
     """The latest 50, newest first."""
     jobs = db.scalars(
         select(DiscoveryJob)
@@ -158,13 +160,13 @@ def _get_job(db: Session, job_id: uuid.UUID) -> DiscoveryJob:
 
 
 @router.get("/jobs/{job_id}", response_model=JobRead)
-def get_job(job_id: uuid.UUID, db: Session = Depends(get_db)) -> JobRead:
+def get_job(job_id: uuid.UUID, db: Session = Depends(get_db, scope="function")) -> JobRead:
     return JobRead.model_validate(_get_job(db, job_id))
 
 
 @router.post("/jobs", response_model=JobRead, status_code=202)
 def start_job(
-    payload: JobCreate, db: Session = Depends(get_db), runner: JobRunner = Depends(get_job_runner)
+    payload: JobCreate, db: Session = Depends(get_db, scope="function"), runner: JobRunner = Depends(get_job_runner)
 ) -> JobRead:
     require_operation(db, payload.operation_id)
     lock_operation(db, payload.operation_id)
@@ -211,7 +213,7 @@ def start_job(
 
 
 @router.post("/jobs/{job_id}/stop", response_model=JobRead)
-def stop_job(job_id: uuid.UUID, db: Session = Depends(get_db)) -> JobRead:
+def stop_job(job_id: uuid.UUID, db: Session = Depends(get_db, scope="function")) -> JobRead:
     """Takes effect within about a second. Hosts found by then are kept."""
     job = _get_job(db, job_id)
     if job.status not in ACTIVE_JOB_STATUSES:
@@ -232,7 +234,7 @@ def download_collector() -> PlainTextResponse:
 
 
 @router.post("/imports", response_model=JobRead, status_code=201)
-def import_report(payload: ImportCreate, db: Session = Depends(get_db)) -> JobRead:
+def import_report(payload: ImportCreate, db: Session = Depends(get_db, scope="function")) -> JobRead:
     """Record the output of the collector run on another machine."""
     require_operation(db, payload.operation_id)
     if payload.host_id is not None:

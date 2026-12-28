@@ -1,7 +1,7 @@
 """Host and NetworkInterface entities."""
 import enum
 import uuid
-from typing import Optional
+from typing import Optional, TYPE_CHECKING
 
 from sqlalchemy import Enum as SAEnum, ForeignKey, String
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
@@ -9,6 +9,10 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin, enum_values_callable
 from app.models.provenance import ProvenanceMixin
+
+if TYPE_CHECKING:
+    from app.models.network import Network
+    from app.models.operation import Operation
 
 
 class HostRole(str, enum.Enum):

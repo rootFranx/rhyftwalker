@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useEvents } from "../../api/queries";
 import type { OperationEvent } from "../../api/types";
@@ -7,22 +7,26 @@ import { formatTime } from "../../components/time";
 import { refKey } from "../../graph/model";
 import { words } from "../../graph/names";
 import { useViewParams, useWorkspace, useWorkspacePath } from "../../state/workspace";
-import { describeEvent } from "./describe";
+import { describeEvent, namesInLog, type Names } from "./describe";
 
 const REJECTED = "rejected";
 /** Kinds an operator asks for by what they are about, not by type name. */
 const TOPICS: Record<string, { label: string; matches: (type: string) => boolean }> = {
+  changes: {
+    label: "changes made by hand",
+    matches: (type) => /^(host|network|interface|tunnel|dependency)_(added|declared|updated|removed)$|^operation_|^record_(accepted|rejected|removed)$|^records_merged$/.test(type),
+  },
   discovery: { label: "discovery and scans", matches: (type) => /^(discovery|scope)_/.test(type) },
   observations: { label: "what sources reported", matches: (type) => /^(record|records|observation|conflict)_/.test(type) },
   states: { label: "tunnel states", matches: (type) => type === "tunnel_state_reported" },
   tools: { label: "tunnel tools", matches: (type) => type.startsWith("integration_") },
 };
 
-function EventRow({ event }: { event: OperationEvent }) {
+function EventRow({ event, past }: { event: OperationEvent; past: Names }) {
   const workspace = useWorkspace();
   const path = useWorkspacePath();
   const [expanded, setExpanded] = useState(false);
-  const { summary, subject, rejected } = describeEvent(event, workspace);
+  const { summary, subject, rejected } = describeEvent(event, workspace, past);
   const lagSeconds = (Date.parse(event.ingested_at) - Date.parse(event.occurred_at)) / 1000;
   return (
     <li className="relative border-l border-blood pb-1 pl-6">
@@ -40,7 +44,7 @@ function EventRow({ event }: { event: OperationEvent }) {
         <span className="min-w-0 break-words">{summary}</span>
         <span className="muted text-xs leading-5">
           {lagSeconds > 60 && "logged later, "}
-          {event.source}
+          {event.actor ?? event.source}
         </span>
       </button>
       {expanded && (
@@ -49,6 +53,7 @@ function EventRow({ event }: { event: OperationEvent }) {
             <Fact name="Event">
               <span className="font-mono text-xs">#{event.id} {event.event_type}</span>
             </Fact>
+            <Fact name="By">{event.actor ?? (event.source === "user" ? "not recorded" : event.source)}</Fact>
             <Fact name="Occurred">
               <Time value={event.occurred_at} />
             </Fact>
@@ -75,7 +80,8 @@ export default function EventsPage() {
   const events = useEvents(workspace.operation.id);
   const [params, update] = useViewParams();
   const type = params.get("type");
-  const all = events.data?.pages.flat() ?? [];
+  const all = useMemo(() => events.data?.pages.flat() ?? [], [events.data]);
+  const past = useMemo(() => namesInLog(all), [all]);
   const types = [...new Set(all.map((event) => event.event_type))].sort();
   const shown = all.filter((event) =>
     type === REJECTED
@@ -125,7 +131,7 @@ export default function EventsPage() {
           <h3 className="mb-3 font-mono text-xs text-ivory/65">{day}</h3>
           <ol>
             {items.map((event) => (
-              <EventRow key={event.id} event={event} />
+              <EventRow key={event.id} event={event} past={past} />
             ))}
           </ol>
         </section>

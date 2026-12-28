@@ -1,18 +1,49 @@
-"""Minimal domain event recording.
+"""The one way anything is written to the event log.
 
-Phase 2 keeps this intentionally small: one function that appends an
-Event row. The pub/sub behaviour described in Section 2 of the
-architecture review (broadcasting to a WebSocket gateway) is a Phase 6
-deliverable -- nothing subscribes to these events yet; they exist for
-the audit trail and for later replay.
+Every change to an operation is logged in the same transaction as the change,
+so this is also where an archived operation refuses to be changed.
 """
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.models.base import Base
 from app.models.event import Event, EventSource
+from app.models.operation import Operation, OperationStatus
+
+#: Set on a request's session once its caller is known. See app.api.v1.access.
+ACTOR = "actor"
+#: What each kind of record is called in the log.
+ENTITY_TYPES = {
+    "Operation": "operation",
+    "Host": "host",
+    "Network": "network",
+    "NetworkInterface": "interface",
+    "Tunnel": "tunnel",
+    "RoutingEntry": "route",
+    "Dependency": "dependency",
+    "DiscoveryScope": "scope",
+    "DiscoveryJob": "job",
+    "Integration": "integration",
+}
+_ALLOWED_WHILE_ARCHIVED = {"operation_archived", "operation_restored", "operation_deleted"}
+
+
+class ArchivedOperationError(Exception):
+    def __init__(self) -> None:
+        super().__init__("This operation is archived. Restore it before changing anything in it.")
+
+
+def require_active(session: Session, operation_id: uuid.UUID) -> None:
+    """Holds the operation active until the transaction ends."""
+    status = session.execute(
+        select(Operation.status).where(Operation.id == operation_id).with_for_update(read=True)
+    ).scalar_one_or_none()
+    if status is OperationStatus.ARCHIVED:
+        raise ArchivedOperationError
 
 
 def record_event(
@@ -22,25 +53,23 @@ def record_event(
     event_type: str,
     payload: dict[str, Any],
     source: EventSource,
+    about: Base,
     occurred_at: Optional[datetime] = None,
 ) -> Event:
-    """Append one Event row. Does not commit -- the caller controls the
-    transaction boundary, so this can be grouped with the state change it
-    describes."""
+    """Append one event about one record. The caller owns the transaction."""
+    if event_type not in _ALLOWED_WHILE_ARCHIVED:
+        require_active(session, operation_id)
     event = Event(
         operation_id=operation_id,
         event_type=event_type,
         payload=payload,
         source=source,
+        actor=session.info.get(ACTOR),
+        entity_type=ENTITY_TYPES[type(about).__name__],
+        entity_id=getattr(about, "id"),
         occurred_at=occurred_at or datetime.now(timezone.utc),
     )
     session.add(event)
-    # Both the production session (app.core.db) and the test session
-    # (tests.conftest) run with autoflush=False, and CRUDRepository.create()
-    # already flushes after add() -- this call was the one place that
-    # didn't, so a newly recorded Event stayed pending and invisible to a
-    # same-session SELECT until something else happened to flush it.
-    # Flushing (not committing) keeps the caller in control of the
-    # transaction boundary while fixing that visibility gap.
+    # Sessions here run with autoflush off, and callers read the log back.
     session.flush()
     return event

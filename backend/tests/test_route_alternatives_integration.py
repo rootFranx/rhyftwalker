@@ -54,12 +54,12 @@ def test_alternatives_returns_paths_ordered_by_cost(db_client) -> None:
     d = _create_host(db_client, operation_id, "d")
     t_ab = _create_tunnel(db_client, operation_id, a, b)
     t_bd = _create_tunnel(db_client, operation_id, b, d)
-    t_ac = _create_tunnel(db_client, operation_id, a, c)
+    _create_tunnel(db_client, operation_id, a, c)
     t_cd = _create_tunnel(db_client, operation_id, c, d)
     _set_state(db_client, t_ab, "connected")
     _set_state(db_client, t_bd, "connected")
     _set_state(db_client, t_cd, "connected")
-    # t_ac deliberately left at its default "unknown" state, making a-c-d the pricier path.
+    # a-c is deliberately left at its default "unknown" state, making a-c-d the pricier path.
 
     response = db_client.get(
         "/api/v1/routes/alternatives",

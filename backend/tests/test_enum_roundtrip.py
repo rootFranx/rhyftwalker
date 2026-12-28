@@ -13,7 +13,6 @@ correct. Requires a reachable Postgres, same as the other integration
 tests (see conftest.db_client) -- not executable in the sandbox this
 was written in.
 """
-import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import select

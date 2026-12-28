@@ -1,10 +1,9 @@
 import uuid
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from app.models.event import EventSource
 from app.models.tunnel import TunnelState, TunnelTechnology, TunnelType
 from app.schemas.host import EvidenceSource
 from app.schemas.provenance import ProvenanceRead
@@ -53,7 +52,8 @@ class TunnelRead(ProvenanceRead):
 
 class TunnelStateReport(BaseModel):
     state: TunnelState
-    source: EventSource = EventSource.USER
+    # Only the backend's own adapters may report as a tool.
+    source: Literal["user"] = "user"
     # Offset required: a naive time cannot be ordered against recorded ones.
     occurred_at: Optional[AwareDatetime] = None
     reporter: str = Field(default="manual", min_length=1, max_length=100)

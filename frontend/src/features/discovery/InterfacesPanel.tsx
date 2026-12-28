@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { API_BASE_URL } from "../../api/client";
+import { download } from "../../api/client";
 import { isActive, useJobs, useWrite } from "../../api/queries";
 import { ErrorNote } from "../../components/common";
 import { HostPicker } from "../../components/form";
@@ -44,6 +44,7 @@ function Import() {
   const [host, setHost] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [unreadable, setUnreadable] = useState(false);
+  const [failed, setFailed] = useState<Error | null>(null);
   const id = useId();
   const submit = async () => {
     setUnreadable(false);
@@ -72,9 +73,10 @@ function Import() {
       </div>
       <ol className="list-decimal space-y-4 pl-5">
         <li>
-          <a className="link" href={`${API_BASE_URL}/api/v1/discovery/collector`} download="collect_local.py">
+          <button type="button" className="link" onClick={() => void download("/discovery/collector", "collect_local.py").then(() => setFailed(null), setFailed)}>
             Download collect_local.py
-          </a>
+          </button>
+          {failed && <ErrorNote error={failed} />}
         </li>
         <li>
           Run <code className="bg-surface px-1.5 py-0.5 font-mono">python3 collect_local.py &gt; interfaces.json</code>

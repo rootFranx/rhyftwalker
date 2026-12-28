@@ -7,6 +7,7 @@ import { possibleDuplicates, sameRange } from "../../graph/duplicates";
 import type { EntityRef } from "../../graph/model";
 import { hostName, networkName, routeVia, shortId, tunnelEnds, tunnelKind } from "../../graph/names";
 import { EvidenceList, ReviewBar } from "../evidence/Evidence";
+import { RemoveButton } from "../record/RemoveRecord";
 import { useRecorder } from "../../state/recorder";
 import { useWorkspace, useWorkspacePath } from "../../state/workspace";
 
@@ -141,6 +142,7 @@ function TunnelInspector({ tunnel, onSelect }: { tunnel: Tunnel; onSelect: Selec
         <Link className="btn" to={path("tunnels", { sel: `tunnel:${tunnel.id}` })}>
           Full record
         </Link>
+        <RemoveButton type="tunnel" id={tunnel.id} record={tunnel} />
       </div>
       <TunnelFacts tunnel={tunnel} onSelect={onSelect} />
       {carried.length > 0 && (
@@ -212,6 +214,7 @@ function HostInspector({ id, onSelect }: { id: string; onSelect: Select }) {
         <Link className="btn" to={path("routes", { from: id })}>
           Routes from here
         </Link>
+        <RemoveButton type="host" id={id} record={host} />
       </div>
       <Facts>
         <Fact name="Role">{host.primary_role}</Fact>
@@ -314,6 +317,7 @@ function NetworkInspector({ id, onSelect }: { id: string; onSelect: Select }) {
         <button type="button" className="btn" onClick={() => open({ form: "interface", networkId: id })}>
           Add interface
         </button>
+        <RemoveButton type="network" id={id} record={network} />
       </div>
       <Facts>
         <Trust record={network} />
@@ -388,10 +392,11 @@ function InterfaceInspector({ id, onSelect }: { id: string; onSelect: Select }) 
         <h2 className="font-mono text-lg font-medium">{item.ip_address}</h2>
       </header>
       <ReviewBar item={{ type: "interface", id }} record={item} />
-      <div>
+      <div className="flex flex-wrap gap-2">
         <button type="button" className="btn" onClick={() => open({ form: "interface-edit", id })}>
           Edit
         </button>
+        <RemoveButton type="interface" id={id} record={item} />
       </div>
       <Facts>
         <Trust record={item} />

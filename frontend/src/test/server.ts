@@ -2,7 +2,7 @@ import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { createLab, integration, scope } from "./lab";
 
-export const API = "http://localhost:18080/api/v1";
+export const API = "http://127.0.0.1:18080/api/v1";
 export let lab = createLab();
 /** Every write the interface sent, in order. */
 export let writes: { method: string; path: string; body: unknown }[] = [];
@@ -71,6 +71,44 @@ export const server = setupServer(
       ],
     }),
   ),
+  http.get(`${API}/operations/deleted`, () => HttpResponse.json(lab.deleted)),
+  http.get(`${API}/operations/:id/contents`, () =>
+    HttpResponse.json({ hosts: 3, networks: 2, interfaces: 1, tunnels: 0, dependencies: 0, events: 12 }),
+  ),
+  http.patch(`${API}/operations/:id`, async ({ request }) => {
+    Object.assign(lab.operation, await record(request));
+    return HttpResponse.json(lab.operation);
+  }),
+  http.post(`${API}/operations/:id/delete`, async ({ request }) => {
+    await record(request);
+    return new HttpResponse(null, { status: 204 });
+  }),
+  http.post(`${API}/session`, async ({ request }) => {
+    const { code } = (await record(request)) as { code: string };
+    return code === "good-code"
+      ? HttpResponse.json({ token: "new-session" }, { status: 201 })
+      : HttpResponse.json({ detail: "This link has expired or was already used." }, { status: 401 });
+  }),
+  http.post(`${API}/session/activity`, () => new HttpResponse(null, { status: 204 })),
+  http.delete(`${API}/session`, () => new HttpResponse(null, { status: 204 })),
+  http.get(`${API}/records/:type/:id/removal`, ({ params }) =>
+    HttpResponse.json(
+      params.id === "db"
+        ? { name: "db", also_removes: [], blockers: ["1 tunnel starts or ends here. Remove it first."] }
+        : { name: String(params.id), also_removes: [{ type: "interface", id: "i9", name: "10.0.0.9" }], blockers: [] },
+    ),
+  ),
+  http.delete(`${API}/records/:type/:id`, ({ params }) => {
+    writes.push({ method: "DELETE", path: `/records/${params.type}/${params.id}`, body: null });
+    lab.hosts = lab.hosts.filter((item) => item.id !== params.id);
+    return new HttpResponse(null, { status: 204 });
+  }),
+  http.patch(`${API}/dependencies/:id`, async ({ request }) => HttpResponse.json(Object.assign(lab.dependencies[0]!, await record(request)))),
+  http.delete(`${API}/dependencies/:id`, ({ params }) => {
+    writes.push({ method: "DELETE", path: `/dependencies/${params.id}`, body: null });
+    lab.dependencies = [];
+    return new HttpResponse(null, { status: 204 });
+  }),
   http.post(`${API}/hosts`, async ({ request }) => {
     const body = await record(request);
     const created = { ...lab.hosts[0], ...body, id: "new-host" };

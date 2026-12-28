@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.api.v1.validation import apply_changes, require_in_operation, require_operation, visible
 from app.core.db import get_db
 from app.events.bus import record_event
+from app.ingest.reconcile import snapshot_of
 from app.ingest.review import confirm_present_fields
 from app.models.event import EventSource
 from app.models.host import Host
@@ -31,7 +32,7 @@ router = APIRouter(tags=["networks"])
 
 
 @router.post("/networks", response_model=NetworkRead, status_code=201)
-def create_network(payload: NetworkCreate, db: Session = Depends(get_db)) -> NetworkRead:
+def create_network(payload: NetworkCreate, db: Session = Depends(get_db, scope="function")) -> NetworkRead:
     require_operation(db, payload.operation_id)
     network = NetworkRepository(db).create(**payload.model_dump())
     confirm_present_fields(network)
@@ -40,21 +41,27 @@ def create_network(payload: NetworkCreate, db: Session = Depends(get_db)) -> Net
         operation_id=network.operation_id,
         event_type="network_added",
         source=EventSource.USER,
-        payload={"network_id": str(network.id), "cidr": network.cidr, "label": network.label},
+        about=network,
+        payload={
+            "network_id": str(network.id),
+            "cidr": network.cidr,
+            "label": network.label,
+            "record": snapshot_of(network),
+        },
     )
     return NetworkRead.model_validate(network)
 
 
 @router.get("/networks", response_model=list[NetworkRead])
 def list_networks(
-    operation_id: uuid.UUID, include_rejected: bool = False, db: Session = Depends(get_db)
+    operation_id: uuid.UUID, include_rejected: bool = False, db: Session = Depends(get_db, scope="function")
 ) -> list[NetworkRead]:
     networks = visible(NetworkRepository(db).list(operation_id=operation_id), include_rejected)
     return [NetworkRead.model_validate(n) for n in networks]
 
 
 @router.get("/networks/{network_id}", response_model=NetworkRead)
-def get_network(network_id: uuid.UUID, db: Session = Depends(get_db)) -> NetworkRead:
+def get_network(network_id: uuid.UUID, db: Session = Depends(get_db, scope="function")) -> NetworkRead:
     network = NetworkRepository(db).get(network_id)
     if network is None:
         raise HTTPException(status_code=404, detail="Network not found")
@@ -63,7 +70,7 @@ def get_network(network_id: uuid.UUID, db: Session = Depends(get_db)) -> Network
 
 @router.patch("/networks/{network_id}", response_model=NetworkRead)
 def update_network(
-    network_id: uuid.UUID, payload: NetworkUpdate, db: Session = Depends(get_db)
+    network_id: uuid.UUID, payload: NetworkUpdate, db: Session = Depends(get_db, scope="function")
 ) -> NetworkRead:
     network = NetworkRepository(db).get(network_id)
     if network is None:
@@ -75,7 +82,8 @@ def update_network(
             operation_id=network.operation_id,
             event_type="network_updated",
             source=EventSource.USER,
-            payload={"network_id": str(network.id), "changes": changed},
+            about=network,
+            payload={"network_id": str(network.id), **changed},
         )
     return NetworkRead.model_validate(network)
 
@@ -90,7 +98,7 @@ def _require_matching_network(
 
 @router.post("/network-interfaces", response_model=NetworkInterfaceRead, status_code=201)
 def create_network_interface(
-    payload: NetworkInterfaceCreate, db: Session = Depends(get_db)
+    payload: NetworkInterfaceCreate, db: Session = Depends(get_db, scope="function")
 ) -> NetworkInterfaceRead:
     host = db.get(Host, payload.host_id)
     if host is None:
@@ -104,11 +112,13 @@ def create_network_interface(
         operation_id=host.operation_id,
         event_type="interface_added",
         source=EventSource.USER,
+        about=interface,
         payload={
             "interface_id": str(interface.id),
             "host_id": str(host.id),
             "network_id": str(interface.network_id) if interface.network_id else None,
             "ip_address": interface.ip_address,
+            "record": snapshot_of(interface),
         },
     )
     return NetworkInterfaceRead.model_validate(interface)
@@ -116,7 +126,7 @@ def create_network_interface(
 
 @router.get("/network-interfaces", response_model=list[NetworkInterfaceRead])
 def list_network_interfaces(
-    operation_id: uuid.UUID, include_rejected: bool = False, db: Session = Depends(get_db)
+    operation_id: uuid.UUID, include_rejected: bool = False, db: Session = Depends(get_db, scope="function")
 ) -> list[NetworkInterfaceRead]:
     interfaces = visible(
         NetworkInterfaceRepository(db).list_for_operation(operation_id), include_rejected
@@ -126,7 +136,7 @@ def list_network_interfaces(
 
 @router.patch("/network-interfaces/{interface_id}", response_model=NetworkInterfaceRead)
 def update_network_interface(
-    interface_id: uuid.UUID, payload: NetworkInterfaceUpdate, db: Session = Depends(get_db)
+    interface_id: uuid.UUID, payload: NetworkInterfaceUpdate, db: Session = Depends(get_db, scope="function")
 ) -> NetworkInterfaceRead:
     interface = NetworkInterfaceRepository(db).get(interface_id)
     if interface is None:
@@ -142,12 +152,11 @@ def update_network_interface(
             operation_id=operation_id,
             event_type="interface_updated",
             source=EventSource.USER,
+            about=interface,
             payload={
                 "interface_id": str(interface.id),
                 "host_id": str(interface.host_id),
-                "changes": {
-                    k: str(v) if isinstance(v, uuid.UUID) else v for k, v in changed.items()
-                },
+                **changed,
             },
         )
     return NetworkInterfaceRead.model_validate(interface)
