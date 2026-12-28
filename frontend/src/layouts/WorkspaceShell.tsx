@@ -1,17 +1,21 @@
+import { replaceEqualDeep } from "@tanstack/react-query";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useParams } from "react-router-dom";
 import {
   useDependencies,
   useHosts,
+  useIntegrations,
   useInterfaces,
   useNetworks,
   useOperations,
+  useRoutingEntries,
   useTunnels,
 } from "../api/queries";
-import type { Operation } from "../api/types";
+import type { Operation, Provenance } from "../api/types";
 import { ErrorNote, Loading, Time } from "../components/common";
 import { RecordDrawer } from "../features/record/RecordDrawer";
 import { assembleInfrastructure } from "../graph/assemble";
+import type { InfrastructureGraph } from "../graph/model";
 import { RecorderContext, type RecordRequest } from "../state/recorder";
 import { WorkspaceContext, type WorkspaceValue } from "../state/workspace";
 
@@ -81,6 +85,30 @@ function RecordMenu({ onChoose }: { onChoose: (request: RecordRequest) => void }
   );
 }
 
+const navLink = ({ isActive }: { isActive: boolean }) =>
+  `whitespace-nowrap border-b-2 px-5 py-2.5 transition-colors md:border-b-0 md:border-l-2 ${
+    isActive ? "border-ember text-ivory" : "border-transparent text-ivory/65 hover:text-gold"
+  }`;
+
+const isWaiting = (record: Provenance) => record.review_status === "discovered";
+
+/** Set apart from the workspaces: it is where their records come from. */
+function DiscoveryLink({ operationId, waiting }: { operationId: string; waiting: number }) {
+  return (
+    <div className="flex md:mt-3 md:flex-col md:border-t md:border-blood/60 md:pt-3">
+      <NavLink to={`/operations/${operationId}/discovery`} className={navLink}>
+        Discovery
+        {waiting > 0 && (
+          <span className="ml-2 font-mono text-xs text-gold">
+            {waiting}
+            <span className="sr-only"> records waiting for review</span>
+          </span>
+        )}
+      </NavLink>
+    </div>
+  );
+}
+
 function LoadedShell({ operation }: { operation: Operation }) {
   const [recording, setRecording] = useState<RecordRequest | null>(null);
   const openRecorder = useCallback((request: RecordRequest) => setRecording(request), []);
@@ -90,7 +118,9 @@ function LoadedShell({ operation }: { operation: Operation }) {
   const interfaces = useInterfaces(operation.id);
   const tunnels = useTunnels(operation.id);
   const dependencies = useDependencies(operation.id);
-  const queries = [hosts, networks, interfaces, tunnels, dependencies];
+  const routes = useRoutingEntries(operation.id);
+  const integrations = useIntegrations(operation.id);
+  const queries = [hosts, networks, interfaces, tunnels, dependencies, routes, integrations];
   const error = queries.find((query) => query.error)?.error;
   const refresh = () => queries.forEach((query) => void query.refetch());
   const readAt = Math.min(...queries.map((query) => query.dataUpdatedAt));
@@ -105,8 +135,13 @@ function LoadedShell({ operation }: { operation: Operation }) {
   // Unchanged responses keep their identity, so the graph is only rebuilt,
   // and the canvas only disturbed, when something recorded actually changed.
   const [h, n, i, t, d] = [hosts.data, networks.data, interfaces.data, tunnels.data, dependencies.data];
+  const [r, g] = [routes.data, integrations.data];
+  const drawn = useRef<InfrastructureGraph>();
   const value = useMemo<WorkspaceValue | null>(() => {
-    if (!h || !n || !i || !t || !d) return null;
+    if (!h || !n || !i || !t || !d || !r || !g) return null;
+    // A routine re-check moves timestamps on most records and changes nothing drawn.
+    const graph = assembleInfrastructure({ hosts: h, networks: n, interfaces: i, tunnels: t, routes: r });
+    drawn.current = replaceEqualDeep(drawn.current, graph);
     return {
       operation,
       hosts: h,
@@ -114,12 +149,16 @@ function LoadedShell({ operation }: { operation: Operation }) {
       interfaces: i,
       tunnels: t,
       dependencies: d,
+      routes: r,
+      integrations: g,
       hostById: new Map(h.map((item) => [item.id, item])),
       networkById: new Map(n.map((item) => [item.id, item])),
       tunnelById: new Map(t.map((item) => [item.id, item])),
-      graph: assembleInfrastructure({ hosts: h, networks: n, interfaces: i, tunnels: t }),
+      graph: drawn.current,
     };
-  }, [operation, h, n, i, t, d]);
+  }, [operation, h, n, i, t, d, r, g]);
+
+  const waiting = [h, n, t].reduce((sum, list) => sum + (list?.filter(isWaiting).length ?? 0), 0);
 
   return (
     <RecorderContext.Provider value={openRecorder}>
@@ -147,15 +186,12 @@ function LoadedShell({ operation }: { operation: Operation }) {
             <NavLink
               key={slug}
               to={`/operations/${operation.id}/${slug}`}
-              className={({ isActive }) =>
-                `whitespace-nowrap border-b-2 px-5 py-2.5 transition-colors md:border-b-0 md:border-l-2 ${
-                  isActive ? "border-ember text-ivory" : "border-transparent text-ivory/65 hover:text-gold"
-                }`
-              }
+              className={navLink}
             >
               {label}
             </NavLink>
           ))}
+          <DiscoveryLink operationId={operation.id} waiting={waiting} />
         </nav>
         <main className="relative min-h-0 min-w-0 overflow-auto">
           {value ? (

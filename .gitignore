@@ -5,6 +5,10 @@
 *.pem
 *.key
 
+# Passwords and logs of connected tunnel tools
+/integrations/*
+!/integrations/README.md
+
 # Database backups and dumps
 backups/
 *.sql

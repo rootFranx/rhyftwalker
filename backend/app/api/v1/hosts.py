@@ -4,9 +4,10 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from app.api.v1.validation import apply_changes, require_operation
+from app.api.v1.validation import apply_changes, require_operation, visible
 from app.core.db import get_db
 from app.events.bus import record_event
+from app.ingest.review import confirm_present_fields
 from app.models.event import EventSource
 from app.repositories.host import HostRepository
 from app.schemas.host import HostCreate, HostRead, HostUpdate
@@ -24,6 +25,7 @@ def create_host(payload: HostCreate, db: Session = Depends(get_db)) -> HostRead:
         primary_role=payload.primary_role,
         evidence_source=payload.evidence_source,
     )
+    confirm_present_fields(host)
     record_event(
         db,
         operation_id=host.operation_id,
@@ -35,9 +37,11 @@ def create_host(payload: HostCreate, db: Session = Depends(get_db)) -> HostRead:
 
 
 @router.get("", response_model=list[HostRead])
-def list_hosts(operation_id: uuid.UUID, db: Session = Depends(get_db)) -> list[HostRead]:
-    repo = HostRepository(db)
-    return [HostRead.model_validate(h) for h in repo.list(operation_id=operation_id)]
+def list_hosts(
+    operation_id: uuid.UUID, include_rejected: bool = False, db: Session = Depends(get_db)
+) -> list[HostRead]:
+    hosts = visible(HostRepository(db).list(operation_id=operation_id), include_rejected)
+    return [HostRead.model_validate(h) for h in hosts]
 
 
 @router.get("/{host_id}", response_model=HostRead)

@@ -15,14 +15,17 @@ are not expected to run in a network-less sandbox; see
 docs/development/PHASE_2_LOG.md for what actually ran where.
 """
 from collections.abc import Generator
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.api.v1.background import get_integration_files, get_job_runner, get_session_factory
 from app.core.config import get_settings
 from app.core.db import get_db
+from app.discovery.jobs import JobRunner
 from app.main import create_app
 from app.models import Base
 from tests.db_safety import (
@@ -60,12 +63,19 @@ def db_engine():
     engine.dispose()
 
 
+def _session_factory(connection) -> sessionmaker[Session]:
+    # Savepoints, so a commit or rollback in the code under test stays inside
+    # the transaction that the fixture throws away.
+    return sessionmaker(
+        bind=connection, autoflush=False, join_transaction_mode="create_savepoint"
+    )
+
+
 @pytest.fixture
 def db_session(db_engine) -> Generator[Session, None, None]:
     connection = db_engine.connect()
     transaction = connection.begin()
-    TestingSessionLocal = sessionmaker(bind=connection, autoflush=False, autocommit=False, future=True)
-    session = TestingSessionLocal()
+    session = _session_factory(connection)()
     try:
         yield session
     finally:
@@ -75,13 +85,29 @@ def db_session(db_engine) -> Generator[Session, None, None]:
 
 
 @pytest.fixture
-def db_client(db_session: Session) -> Generator[TestClient, None, None]:
+def session_factory(db_session: Session) -> sessionmaker[Session]:
+    """For code that opens its own sessions. They see, and share, the test's transaction."""
+    return _session_factory(db_session.connection())
+
+
+@pytest.fixture
+def integration_files(tmp_path: Path) -> Path:
+    return tmp_path
+
+
+@pytest.fixture
+def db_client(
+    db_session: Session, session_factory: sessionmaker[Session], integration_files: Path
+) -> Generator[TestClient, None, None]:
     app = create_app()
 
     def _override_get_db() -> Generator[Session, None, None]:
         yield db_session
 
     app.dependency_overrides[get_db] = _override_get_db
+    app.dependency_overrides[get_session_factory] = lambda: session_factory
+    app.dependency_overrides[get_job_runner] = lambda: JobRunner(session_factory, inline=True)
+    app.dependency_overrides[get_integration_files] = lambda: integration_files
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()

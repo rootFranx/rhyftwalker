@@ -1,6 +1,8 @@
 import type * as Api from "../src/api/types";
 import { API, expect, test } from "./lab";
 
+const PROVENANCE = ["evidence_source", "review_status", "confirmed_fields", "last_observed_at", "is_stale"] as const;
+
 /** Fails to compile if a key is not in the type, and fails to run if it is not in the response. */
 const keys = <T>(...names: (keyof T & string)[]) => [...names].sort();
 
@@ -18,18 +20,18 @@ test("the running backend returns exactly the fields the interface expects", asy
     keys<Api.Operation>("id", "name", "status", "scope_definition", "created_at"),
   );
   expect(fields((await get(`/hosts?${q}`))[0])).toEqual(
-    keys<Api.Host>("id", "operation_id", "hostname", "primary_role", "evidence_source", "created_at", "updated_at"),
+    keys<Api.Host>("id", "operation_id", "hostname", "observed_name", "primary_role", ...PROVENANCE, "created_at", "updated_at"),
   );
   expect(fields((await get(`/networks?${q}`))[0])).toEqual(
-    keys<Api.Network>("id", "operation_id", "cidr", "label", "is_target_scope", "created_at", "updated_at"),
+    keys<Api.Network>("id", "operation_id", "cidr", "label", "is_target_scope", ...PROVENANCE, "created_at", "updated_at"),
   );
   expect(fields((await get(`/network-interfaces?${q}`))[0])).toEqual(
-    keys<Api.NetworkInterface>("id", "host_id", "network_id", "ip_address", "interface_name", "created_at", "updated_at"),
+    keys<Api.NetworkInterface>("id", "host_id", "network_id", "ip_address", "interface_name", "mac_address", ...PROVENANCE, "created_at", "updated_at"),
   );
   expect(fields((await get(`/tunnels?${q}`))[0])).toEqual(
     keys<Api.Tunnel>(
       "id", "operation_id", "tunnel_type", "technology", "source_host_id", "target_host_id", "state",
-      "state_updated_at", "last_verified_at", "listener_port", "listener_protocol", "evidence_source",
+      "state_updated_at", "last_verified_at", "listener_port", "listener_protocol", ...PROVENANCE,
       "created_at", "updated_at",
     ),
   );
@@ -56,6 +58,57 @@ test("the running backend returns exactly the fields the interface expects", asy
     keys<Api.SinglePointsOfFailure>(
       "source_host_id", "already_unreachable_destination_host_ids",
       "single_point_of_failure_hosts", "single_point_of_failure_tunnels",
+    ),
+  );
+});
+
+test("discovery and integration answers have exactly the fields the interface expects", async ({ lab, request }) => {
+  const call = async (path: string, data?: object) => {
+    const response = data ? await request.post(`${API}${path}`, { data }) : await request.get(`${API}${path}`);
+    expect(response.ok(), `${path}: ${await response.text()}`).toBe(true);
+    return response.json();
+  };
+  const fields = (value: object) => Object.keys(value).sort();
+  const scope = await call("/discovery/scopes", { operation_id: lab.op, cidr: "10.10.0.0/30", network_id: lab.networks.dmz, authorised: true });
+  expect(fields(scope)).toEqual(
+    keys<Api.DiscoveryScope>("id", "operation_id", "cidr", "exclusions", "network_id", "enabled", "created_at"),
+  );
+  const report = {
+    format: "rhyftwalker-interfaces/1",
+    collected_at: new Date().toISOString(),
+    platform: "Linux",
+    machine_id: "suite-kali",
+    hostname: "kali",
+    interfaces: [{ name: "eth0", mac: "00:1b:21:00:00:01", addresses: ["10.90.0.5/24"] }],
+    routes: [{ destination: "0.0.0.0/0", gateway: "10.90.0.1", interface: "eth0", metric: 100 }],
+  };
+  const job = await call("/discovery/imports", { operation_id: lab.op, report });
+  expect(fields(job)).toEqual(
+    keys<Api.DiscoveryJob>(
+      "id", "operation_id", "kind", "status", "scope_id", "settings", "total", "completed", "result", "warnings",
+      "error", "stop_requested", "created_at", "started_at", "finished_at",
+    ),
+  );
+  expect(fields((await call(`/routing-entries?operation_id=${lab.op}`))[0])).toEqual(
+    keys<Api.RoutingEntry>(
+      "id", "host_id", "destination", "gateway", "interface_name", "metric", "network_id", "tunnel_id",
+      ...PROVENANCE, "created_at", "updated_at",
+    ),
+  );
+  expect(fields((await call(`/observations?operation_id=${lab.op}`))[0])).toEqual(
+    keys<Api.Observation>(
+      "id", "entity_type", "entity_id", "source_kind", "source_ref", "source_name", "data", "conflicts",
+      "first_observed_at", "last_observed_at", "missing_since",
+    ),
+  );
+  const integration = await call("/integrations", {
+    operation_id: lab.op, kind: "chisel", name: "c", host_id: lab.hosts.operator,
+    config: { url: "http://simulated-ligolo:1", log_file: "chisel.log" },
+  });
+  expect(fields(integration)).toEqual(
+    keys<Api.Integration>(
+      "id", "operation_id", "kind", "name", "host_id", "config", "enabled", "interval_seconds", "status",
+      "tool_version", "consecutive_failures", "last_attempt_at", "last_success_at", "last_error", "warnings", "created_at",
     ),
   );
 });

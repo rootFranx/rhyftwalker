@@ -58,7 +58,7 @@ export function HostPicker({
   const options = useHostOptions();
   return (
     <div className="flex min-w-0 items-center gap-2">
-      <label htmlFor={id} className="muted">
+      <label htmlFor={id} className="whitespace-nowrap muted">
         {label}
       </label>
       <select id={id} className="field max-w-56" value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>

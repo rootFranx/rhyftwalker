@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.host import Host
+from app.models.provenance import ReviewStatus
 from app.models.tunnel import Tunnel, TunnelState
 
 # Cost multipliers per Section 8 / Section 16 (simplified cost model: hop
@@ -37,11 +38,19 @@ def build_operation_graph(
     """
     graph: nx.MultiDiGraph = nx.MultiDiGraph()
 
-    hosts = session.execute(select(Host).where(Host.operation_id == operation_id)).scalars().all()
+    hosts = session.scalars(
+        select(Host).where(
+            Host.operation_id == operation_id, Host.review_status != ReviewStatus.REJECTED
+        )
+    ).all()
     for host in hosts:
         graph.add_node(str(host.id), hostname=host.hostname, role=host.primary_role.value)
 
-    tunnels = session.execute(select(Tunnel).where(Tunnel.operation_id == operation_id)).scalars().all()
+    tunnels = session.scalars(
+        select(Tunnel).where(
+            Tunnel.operation_id == operation_id, Tunnel.review_status != ReviewStatus.REJECTED
+        )
+    ).all()
     for tunnel in tunnels:
         if tunnel.target_host_id is None:
             continue

@@ -11,7 +11,13 @@ export type RecordRequest =
   | { form: "tunnel"; sourceId?: string }
   | { form: "tunnel-edit"; id: string }
   | { form: "tunnel-state"; id: string }
-  | { form: "dependency"; dependentId?: string };
+  | { form: "dependency"; dependentId?: string }
+  | { form: "host-merge"; id: string }
+  | { form: "network-merge"; id: string }
+  | { form: "scope"; networkId?: string }
+  | { form: "scope-edit"; id: string }
+  | { form: "integration" }
+  | { form: "integration-edit"; id: string };
 
 export const RecorderContext = createContext<((request: RecordRequest) => void) | null>(null);
 

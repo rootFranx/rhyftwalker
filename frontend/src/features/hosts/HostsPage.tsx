@@ -3,7 +3,9 @@ import { Link } from "react-router-dom";
 import { useReachability } from "../../api/queries";
 import type { Host, HostRole, Tunnel } from "../../api/types";
 import { Empty, ErrorNote, Fact, Facts, StateMark, Time } from "../../components/common";
+import { LastSeen, TrustMark } from "../../components/trust";
 import { hostName, networkName, tunnelKind } from "../../graph/names";
+import { EvidenceList, ReviewBar } from "../evidence/Evidence";
 import { useRecorder } from "../../state/recorder";
 import { useSelection, useWorkspace, useWorkspacePath } from "../../state/workspace";
 
@@ -42,12 +44,13 @@ function TunnelList({ title, tunnels, end }: { title: string; tunnels: Tunnel[];
 }
 
 function Dossier({ host }: { host: Host }) {
-  const { operation, hosts, interfaces, networkById, tunnels, hostById } = useWorkspace();
+  const { operation, hosts, interfaces, networkById, tunnels, hostById, routes } = useWorkspace();
   const open = useRecorder();
   const path = useWorkspacePath();
   const [, select] = useSelection();
   const reach = useReachability(operation.id, host.id);
   const own = interfaces.filter((item) => item.host_id === host.id);
+  const table = routes.filter((route) => route.host_id === host.id);
   const reached = reach.data?.reachable_host_ids.filter((id) => id !== host.id) ?? [];
 
   return (
@@ -57,6 +60,10 @@ function Dossier({ host }: { host: Host }) {
           <h2 className="break-words text-3xl font-medium tracking-tight">{hostName(host)}</h2>
           <p className="muted mt-1">
             {host.primary_role === "unknown" ? "Role not established" : host.primary_role}, evidence: {host.evidence_source}
+            {!host.hostname && host.observed_name && ". Hostname not identified"}
+          </p>
+          <p className="mt-2">
+            <TrustMark record={host} />
           </p>
         </div>
         <div className="flex gap-2">
@@ -68,6 +75,7 @@ function Dossier({ host }: { host: Host }) {
           </Link>
         </div>
       </header>
+      <ReviewBar item={{ type: "host", id: host.id }} record={host} />
 
       <section aria-labelledby="interfaces-heading">
         <div className="mb-2 flex items-center justify-between">
@@ -87,7 +95,10 @@ function Dossier({ host }: { host: Host }) {
                 <tr>
                   <th className="py-2 pr-6 font-normal">Address</th>
                   <th className="py-2 pr-6 font-normal">Name</th>
+                  <th className="py-2 pr-6 font-normal">MAC</th>
                   <th className="py-2 pr-6 font-normal">Network</th>
+                  <th className="py-2 pr-6 font-normal">Record</th>
+                  <th className="py-2 pr-6 font-normal">Last seen</th>
                   <th className="py-2 font-normal">
                     <span className="sr-only">Actions</span>
                   </th>
@@ -100,6 +111,7 @@ function Dossier({ host }: { host: Host }) {
                     <tr key={item.id} className="border-b border-blood/50">
                       <td className="py-2 pr-6 font-mono">{item.ip_address}</td>
                       <td className="py-2 pr-6 font-mono">{item.interface_name ?? <span className="muted">not recorded</span>}</td>
+                      <td className="py-2 pr-6 font-mono">{item.mac_address ?? <span className="muted">not recorded</span>}</td>
                       <td className="py-2 pr-6">
                         {network ? (
                           <Link className="link" to={path("topology", { sel: `network:${network.id}` })}>
@@ -108,6 +120,12 @@ function Dossier({ host }: { host: Host }) {
                         ) : (
                           <span className="muted">not placed</span>
                         )}
+                      </td>
+                      <td className="py-2 pr-6">
+                        <TrustMark record={item} />
+                      </td>
+                      <td className="py-2 pr-6">
+                        <LastSeen record={item} />
                       </td>
                       <td className="py-1 text-right">
                         <button type="button" className="btn btn-quiet" aria-label={`Edit ${item.ip_address}`} onClick={() => open({ form: "interface-edit", id: item.id })}>
@@ -122,6 +140,48 @@ function Dossier({ host }: { host: Host }) {
           </div>
         )}
       </section>
+
+      {table.length > 0 && (
+        <section aria-labelledby="routes-heading">
+          <h3 id="routes-heading" className="font-medium">
+            Routing table
+          </h3>
+          <p className="muted mb-2 mt-1">Where this host is configured to send traffic. An entry does not show that anything answers.</p>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left">
+              <thead className="muted border-b border-blood text-xs">
+                <tr>
+                  {["Destination", "Gateway", "Interface", "Metric", "Record", "Last seen"].map((name) => (
+                    <th key={name} className="py-2 pr-6 font-normal">
+                      {name}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {table.map((route) => (
+                  <tr key={route.id} className="border-b border-blood/50">
+                    <td className="py-2 pr-6 font-mono">
+                      <Link className="link" to={path("topology", { sel: `route:${route.id}` })}>
+                        {route.destination}
+                      </Link>
+                    </td>
+                    <td className="py-2 pr-6 font-mono">{route.gateway ?? <span className="muted">direct</span>}</td>
+                    <td className="py-2 pr-6 font-mono">{route.interface_name ?? <span className="muted">not recorded</span>}</td>
+                    <td className="py-2 pr-6 font-mono">{route.metric ?? <span className="muted">none</span>}</td>
+                    <td className="py-2 pr-6">
+                      <TrustMark record={route} />
+                    </td>
+                    <td className="py-2 pr-6">
+                      <LastSeen record={route} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <section aria-label="Tunnels" className="grid gap-8 sm:grid-cols-2">
         <TunnelList title="Tunnels arriving from" end="source_host_id" tunnels={tunnels.filter((t) => t.target_host_id === host.id)} />
@@ -151,6 +211,13 @@ function Dossier({ host }: { host: Host }) {
         )}
       </section>
 
+      <section aria-labelledby="evidence-heading">
+        <h3 id="evidence-heading" className="mb-2 font-medium">
+          What sources report
+        </h3>
+        <EvidenceList id={host.id} />
+      </section>
+
       <Facts>
         <Fact name="Recorded">
           <Time value={host.created_at} age />
@@ -170,15 +237,21 @@ export default function HostsPage() {
   const { hosts, interfaces, hostById } = useWorkspace();
   const [selection, select] = useSelection();
   const [query, setQuery] = useState("");
+  const path = useWorkspacePath();
   const open = useRecorder();
 
   if (hosts.length === 0) {
     return (
       <div className="p-6 lg:p-10">
         <Empty title="No hosts recorded">
-          <button type="button" className="btn btn-primary" onClick={() => open({ form: "host" })}>
-            Record a host
-          </button>
+          <div className="flex gap-3">
+            <button type="button" className="btn btn-primary" onClick={() => open({ form: "host" })}>
+              Record a host
+            </button>
+            <Link className="btn" to={path("discovery", { tab: "interfaces" })}>
+              Collect from a machine
+            </Link>
+          </div>
         </Empty>
       </div>
     );
@@ -217,7 +290,12 @@ export default function HostsPage() {
                           host.id === selected?.id ? "border-gold bg-blood/40" : "border-transparent"
                         }`}
                       >
-                        <span className="block truncate">{hostName(host)}</span>
+                        <span className="flex items-baseline justify-between gap-2">
+                          <span className="truncate">{hostName(host)}</span>
+                          {(host.review_status === "discovered" || host.is_stale) && (
+                            <span className="muted shrink-0 text-xs">{host.review_status === "discovered" ? "to review" : "stale"}</span>
+                          )}
+                        </span>
                         <span className="muted block truncate font-mono text-xs">
                           {addresses(host.id).join(", ") || "no address"}
                         </span>

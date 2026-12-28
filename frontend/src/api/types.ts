@@ -6,6 +6,19 @@ export type TunnelType = "socks" | "port_forward" | "reverse_tunnel" | "other";
 export type TunnelTechnology = "ligolo" | "chisel" | "manual" | "simulated";
 export type DependencyType = "routing" | "process" | "host_availability";
 export type EventSource = "adapter" | "user" | "system";
+export type ReviewStatus = "discovered" | "confirmed" | "rejected";
+export type RecordType = "host" | "network" | "interface" | "tunnel" | "route";
+
+/** How far a record can be trusted. */
+export interface Provenance {
+  evidence_source: string;
+  review_status: ReviewStatus;
+  /** Fields an operator set. No source overwrites them. */
+  confirmed_fields: string[];
+  /** When an automated source last saw it; null if none ever has. */
+  last_observed_at: string | null;
+  is_stale: boolean;
+}
 
 export interface Operation {
   id: string;
@@ -15,17 +28,18 @@ export interface Operation {
   created_at: string;
 }
 
-export interface Host {
+export interface Host extends Provenance {
   id: string;
   operation_id: string;
   hostname: string | null;
+  /** What a source called it. A label, never an identified hostname. */
+  observed_name: string | null;
   primary_role: HostRole;
-  evidence_source: string;
   created_at: string;
   updated_at: string;
 }
 
-export interface Network {
+export interface Network extends Provenance {
   id: string;
   operation_id: string;
   cidr: string;
@@ -35,17 +49,18 @@ export interface Network {
   updated_at: string;
 }
 
-export interface NetworkInterface {
+export interface NetworkInterface extends Provenance {
   id: string;
   host_id: string;
   network_id: string | null;
   ip_address: string;
   interface_name: string | null;
+  mac_address: string | null;
   created_at: string;
   updated_at: string;
 }
 
-export interface Tunnel {
+export interface Tunnel extends Provenance {
   id: string;
   operation_id: string;
   tunnel_type: TunnelType;
@@ -57,7 +72,6 @@ export interface Tunnel {
   last_verified_at: string | null;
   listener_port: number | null;
   listener_protocol: string | null;
-  evidence_source: string;
   created_at: string;
   updated_at: string;
 }
@@ -127,4 +141,89 @@ export interface SinglePointsOfFailure {
 export interface DependencyImpact {
   tunnel_id: string;
   impacted_tunnel_ids: string[];
+}
+
+export interface RoutingEntry extends Provenance {
+  id: string;
+  host_id: string;
+  destination: string;
+  gateway: string | null;
+  interface_name: string | null;
+  metric: number | null;
+  network_id: string | null;
+  tunnel_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Conflict {
+  recorded: string | number | null;
+  reported: string | number;
+  dismissed: boolean;
+}
+
+/** What one source last said about one record. */
+export interface Observation {
+  id: string;
+  entity_type: RecordType;
+  entity_id: string;
+  source_kind: "discovery" | "ligolo" | "chisel";
+  source_ref: string;
+  source_name: string;
+  data: { fields?: Record<string, unknown>; details?: Record<string, unknown> };
+  conflicts: Record<string, Conflict>;
+  first_observed_at: string;
+  last_observed_at: string;
+  missing_since: string | null;
+}
+
+export interface DiscoveryScope {
+  id: string;
+  operation_id: string;
+  cidr: string;
+  exclusions: string[];
+  network_id: string;
+  enabled: boolean;
+  created_at: string;
+}
+
+export type JobStatus = "queued" | "running" | "completed" | "failed" | "stopped";
+
+export interface DiscoveryJob {
+  id: string;
+  operation_id: string;
+  kind: "local" | "remote" | "import";
+  status: JobStatus;
+  scope_id: string | null;
+  settings: Record<string, unknown>;
+  total: number;
+  completed: number;
+  result: Record<string, number>;
+  warnings: string[];
+  error: string | null;
+  stop_requested: boolean;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export type IntegrationStatus = "pending" | "online" | "failing" | "offline" | "disabled";
+
+export interface Integration {
+  id: string;
+  operation_id: string;
+  kind: "ligolo" | "chisel";
+  name: string;
+  host_id: string;
+  config: Record<string, string | boolean>;
+  enabled: boolean;
+  interval_seconds: number;
+  status: IntegrationStatus;
+  tool_version: string | null;
+  consecutive_failures: number;
+  last_attempt_at: string | null;
+  last_success_at: string | null;
+  last_error: string | null;
+  warnings: string[];
+  created_at: string;
 }

@@ -7,6 +7,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from app.models.event import EventSource
 from app.models.tunnel import TunnelState, TunnelTechnology, TunnelType
 from app.schemas.host import EvidenceSource
+from app.schemas.provenance import ProvenanceRead
 
 
 class TunnelCreate(BaseModel):
@@ -32,7 +33,7 @@ class TunnelUpdate(BaseModel):
     evidence_source: EvidenceSource = "manual"
 
 
-class TunnelRead(BaseModel):
+class TunnelRead(ProvenanceRead):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
@@ -46,7 +47,6 @@ class TunnelRead(BaseModel):
     last_verified_at: Optional[datetime]
     listener_port: Optional[int]
     listener_protocol: Optional[str]
-    evidence_source: str
     created_at: datetime
     updated_at: datetime
 

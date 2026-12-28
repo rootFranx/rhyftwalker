@@ -32,7 +32,7 @@ function describeError(body: unknown, status: number): string {
 
 export async function request<T>(
   path: string,
-  options: { method?: "GET" | "POST" | "PATCH"; body?: unknown; params?: Record<string, ParamValue>; signal?: AbortSignal } = {},
+  options: { method?: "GET" | "POST" | "PATCH" | "DELETE"; body?: unknown; params?: Record<string, ParamValue>; signal?: AbortSignal } = {},
 ): Promise<T> {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(options.params ?? {})) {

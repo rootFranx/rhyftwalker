@@ -10,9 +10,10 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from app.api.v1.validation import apply_changes, require_in_operation, require_operation
+from app.api.v1.validation import apply_changes, require_in_operation, require_operation, visible
 from app.core.db import get_db
 from app.events.bus import record_event
+from app.ingest.review import confirm_present_fields
 from app.models.event import EventSource
 from app.models.host import Host
 from app.models.network import Network
@@ -33,6 +34,7 @@ router = APIRouter(tags=["networks"])
 def create_network(payload: NetworkCreate, db: Session = Depends(get_db)) -> NetworkRead:
     require_operation(db, payload.operation_id)
     network = NetworkRepository(db).create(**payload.model_dump())
+    confirm_present_fields(network)
     record_event(
         db,
         operation_id=network.operation_id,
@@ -44,8 +46,10 @@ def create_network(payload: NetworkCreate, db: Session = Depends(get_db)) -> Net
 
 
 @router.get("/networks", response_model=list[NetworkRead])
-def list_networks(operation_id: uuid.UUID, db: Session = Depends(get_db)) -> list[NetworkRead]:
-    networks = NetworkRepository(db).list(operation_id=operation_id)
+def list_networks(
+    operation_id: uuid.UUID, include_rejected: bool = False, db: Session = Depends(get_db)
+) -> list[NetworkRead]:
+    networks = visible(NetworkRepository(db).list(operation_id=operation_id), include_rejected)
     return [NetworkRead.model_validate(n) for n in networks]
 
 
@@ -94,6 +98,7 @@ def create_network_interface(
     if payload.network_id is not None:
         _require_matching_network(db, payload.network_id, host.operation_id, payload.ip_address)
     interface = NetworkInterfaceRepository(db).create(**payload.model_dump())
+    confirm_present_fields(interface)
     record_event(
         db,
         operation_id=host.operation_id,
@@ -111,9 +116,11 @@ def create_network_interface(
 
 @router.get("/network-interfaces", response_model=list[NetworkInterfaceRead])
 def list_network_interfaces(
-    operation_id: uuid.UUID, db: Session = Depends(get_db)
+    operation_id: uuid.UUID, include_rejected: bool = False, db: Session = Depends(get_db)
 ) -> list[NetworkInterfaceRead]:
-    interfaces = NetworkInterfaceRepository(db).list_for_operation(operation_id)
+    interfaces = visible(
+        NetworkInterfaceRepository(db).list_for_operation(operation_id), include_rejected
+    )
     return [NetworkInterfaceRead.model_validate(i) for i in interfaces]
 
 

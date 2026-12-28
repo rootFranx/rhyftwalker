@@ -1,4 +1,5 @@
 import "@testing-library/jest-dom/vitest";
+import { configure } from "@testing-library/react";
 import { cleanup } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, vi } from "vitest";
 import { resetLab, server } from "./server";
@@ -24,3 +25,6 @@ afterEach(() => {
   resetLab();
 });
 afterAll(() => server.close());
+
+// The first test to open a page also waits for its code to load.
+configure({ asyncUtilTimeout: 4_000 });

@@ -70,7 +70,7 @@ test("only bundled fonts are used and nothing is fetched from elsewhere", async 
 
 test("every workspace fits a narrow screen", async ({ page, lab }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const name of ["overview", "topology?view=2d", "hosts", "tunnels", "routes", "dependencies", "events"]) {
+  for (const name of ["overview", "topology?view=2d", "hosts", "tunnels", "routes", "dependencies", "events", "discovery", "discovery?tab=scan", "discovery?tab=interfaces", "discovery?tab=tools"]) {
     await visit(page, lab, name);
     await expect(page.getByRole("navigation", { name: "Workspaces" })).toBeVisible();
     await page.waitForLoadState("networkidle");

@@ -1,14 +1,38 @@
-import type { Dependency, Host, HostRole, Network, NetworkInterface, Operation, OperationEvent, Tunnel, TunnelState } from "../api/types";
+import type {
+  Dependency,
+  DiscoveryJob,
+  DiscoveryScope,
+  Host,
+  HostRole,
+  Integration,
+  Network,
+  NetworkInterface,
+  Observation,
+  Operation,
+  OperationEvent,
+  Provenance,
+  RoutingEntry,
+  Tunnel,
+  TunnelState,
+} from "../api/types";
 
 const AT = "2026-01-10T09:00:00Z";
 const OP = "op-1";
+const MANUAL: Provenance = {
+  evidence_source: "manual",
+  review_status: "confirmed",
+  confirmed_fields: [],
+  last_observed_at: null,
+  is_stale: false,
+};
 
 export const host = (id: string, primary_role: HostRole = "pivot", hostname: string | null = id): Host => ({
   id,
   operation_id: OP,
   hostname,
+  observed_name: null,
   primary_role,
-  evidence_source: "manual",
+  ...MANUAL,
   created_at: AT,
   updated_at: AT,
 });
@@ -19,6 +43,7 @@ export const network = (id: string, cidr: string, label: string | null = null): 
   cidr,
   label,
   is_target_scope: false,
+  ...MANUAL,
   created_at: AT,
   updated_at: AT,
 });
@@ -29,6 +54,8 @@ export const iface = (id: string, host_id: string, network_id: string | null, ip
   network_id,
   ip_address,
   interface_name: null,
+  mac_address: null,
+  ...MANUAL,
   created_at: AT,
   updated_at: AT,
 });
@@ -45,9 +72,85 @@ export const tunnel = (id: string, source: string, target: string | null, state:
   last_verified_at: null,
   listener_port: 1080,
   listener_protocol: "tcp",
+  ...MANUAL,
   evidence_source: "chisel log",
   created_at: AT,
   updated_at: AT,
+});
+
+export const route = (id: string, host_id: string, network_id: string | null, destination: string): RoutingEntry => ({
+  id,
+  host_id,
+  destination,
+  gateway: null,
+  interface_name: "eth0",
+  metric: null,
+  network_id,
+  tunnel_id: null,
+  ...MANUAL,
+  created_at: AT,
+  updated_at: AT,
+});
+
+export const observation = (id: string, entity_type: Observation["entity_type"], entity_id: string): Observation => ({
+  id,
+  entity_type,
+  entity_id,
+  source_kind: "ligolo",
+  source_ref: "g1",
+  source_name: "my ligolo",
+  data: { fields: {}, details: {} },
+  conflicts: {},
+  first_observed_at: AT,
+  last_observed_at: AT,
+  missing_since: null,
+});
+
+export const scope = (id: string, cidr: string, network_id: string): DiscoveryScope => ({
+  id,
+  operation_id: OP,
+  cidr,
+  exclusions: [],
+  network_id,
+  enabled: true,
+  created_at: AT,
+});
+
+export const job = (id: string, status: DiscoveryJob["status"]): DiscoveryJob => ({
+  id,
+  operation_id: OP,
+  kind: "remote",
+  status,
+  scope_id: "s1",
+  settings: { cidr: "192.168.1.0/24" },
+  total: 254,
+  completed: 100,
+  result: {},
+  warnings: [],
+  error: null,
+  stop_requested: false,
+  created_at: AT,
+  started_at: AT,
+  finished_at: null,
+});
+
+export const integration = (id: string, status: Integration["status"]): Integration => ({
+  id,
+  operation_id: OP,
+  kind: "ligolo",
+  name: "my ligolo",
+  host_id: "operator",
+  config: { url: "http://127.0.0.1:8080", username: "ligolo", password_file: "ligolo-password", verify_tls: true },
+  enabled: true,
+  interval_seconds: 15,
+  status,
+  tool_version: null,
+  consecutive_failures: 0,
+  last_attempt_at: AT,
+  last_success_at: AT,
+  last_error: null,
+  warnings: [],
+  created_at: AT,
 });
 
 export const dependency = (id: string, dependent: string, dependsOn: string): Dependency => ({
@@ -77,6 +180,12 @@ export function createLab() {
     interfaces: [iface("i1", "pivot", "n1", "192.168.1.5"), iface("i2", "db", "n2", "192.168.1.5")],
     tunnels: [tunnel("t1", "operator", "pivot"), tunnel("t2", "operator", "pivot", "unknown"), tunnel("t3", "pivot", "db")],
     dependencies: [dependency("d1", "t3", "t1")],
+    routes: [] as RoutingEntry[],
+    observations: [] as Observation[],
+    scopes: [] as DiscoveryScope[],
+    jobs: [] as DiscoveryJob[],
+    integrations: [] as Integration[],
+    files: ["chisel.log", "ligolo-password"],
     events: [
       event(2, "tunnel_state_reported", {
         tunnel_id: "t1",

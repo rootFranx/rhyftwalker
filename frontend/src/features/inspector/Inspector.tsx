@@ -1,9 +1,12 @@
 import { Link } from "react-router-dom";
 import { useImpact } from "../../api/queries";
-import type { Tunnel } from "../../api/types";
+import type { Provenance, Tunnel } from "../../api/types";
 import { ErrorNote, Fact, Facts, StateMark, Time } from "../../components/common";
+import { LastSeen, TrustMark } from "../../components/trust";
+import { possibleDuplicates, sameRange } from "../../graph/duplicates";
 import type { EntityRef } from "../../graph/model";
-import { hostName, networkName, shortId, tunnelEnds, tunnelKind } from "../../graph/names";
+import { hostName, networkName, routeVia, shortId, tunnelEnds, tunnelKind } from "../../graph/names";
+import { EvidenceList, ReviewBar } from "../evidence/Evidence";
 import { useRecorder } from "../../state/recorder";
 import { useWorkspace, useWorkspacePath } from "../../state/workspace";
 
@@ -41,6 +44,28 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
+function Trust({ record }: { record: Provenance }) {
+  return (
+    <>
+      <Fact name="Record">
+        <TrustMark record={record} />
+      </Fact>
+      <Fact name="Evidence">{record.evidence_source}</Fact>
+      <Fact name="Last seen">
+        <LastSeen record={record} />
+      </Fact>
+    </>
+  );
+}
+
+function Evidence({ id }: { id: string }) {
+  return (
+    <Section title="What sources report">
+      <EvidenceList id={id} />
+    </Section>
+  );
+}
+
 export function TunnelFacts({ tunnel, onSelect }: { tunnel: Tunnel; onSelect?: Select }) {
   const { hostById } = useWorkspace();
   const end = (id: string | null) => {
@@ -66,7 +91,7 @@ export function TunnelFacts({ tunnel, onSelect }: { tunnel: Tunnel; onSelect?: S
         {tunnel.last_verified_at ? (
           <Time value={tunnel.last_verified_at} age />
         ) : (
-          <span className="muted">never probed</span>
+          <span className="muted">no tool has confirmed it</span>
         )}
       </Fact>
       <Fact name="From">{end(tunnel.source_host_id)}</Fact>
@@ -74,7 +99,7 @@ export function TunnelFacts({ tunnel, onSelect }: { tunnel: Tunnel; onSelect?: S
       <Fact name="Kind">
         <span className="font-mono text-xs">{tunnelKind(tunnel)}</span>
       </Fact>
-      <Fact name="Evidence">{tunnel.evidence_source}</Fact>
+      <Trust record={tunnel} />
       <Fact name="Recorded">
         <Time value={tunnel.created_at} />
       </Fact>
@@ -86,10 +111,11 @@ export function TunnelFacts({ tunnel, onSelect }: { tunnel: Tunnel; onSelect?: S
 }
 
 function TunnelInspector({ tunnel, onSelect }: { tunnel: Tunnel; onSelect: Select }) {
-  const { operation, tunnels, tunnelById, hostById } = useWorkspace();
+  const { operation, tunnels, tunnelById, hostById, routes } = useWorkspace();
   const open = useRecorder();
   const path = useWorkspacePath();
   const impact = useImpact(operation.id, tunnel.id);
+  const carried = routes.filter((route) => route.tunnel_id === tunnel.id);
   const ends = [tunnel.source_host_id, tunnel.target_host_id];
   const parallel = tunnels.filter(
     (other) =>
@@ -104,15 +130,32 @@ function TunnelInspector({ tunnel, onSelect }: { tunnel: Tunnel; onSelect: Selec
         <p className="muted text-xs">Tunnel</p>
         <h2 className="text-lg font-medium leading-snug">{tunnelEnds(tunnel, hostById)}</h2>
       </header>
+      <ReviewBar item={{ type: "tunnel", id: tunnel.id }} record={tunnel} />
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn btn-primary" onClick={() => open({ form: "tunnel-state", id: tunnel.id })}>
+        <button type="button" className={`btn ${tunnel.review_status === "discovered" ? "" : "btn-primary"}`} onClick={() => open({ form: "tunnel-state", id: tunnel.id })}>
           Report state
         </button>
         <button type="button" className="btn" onClick={() => open({ form: "tunnel-edit", id: tunnel.id })}>
           Edit
         </button>
+        <Link className="btn" to={path("tunnels", { sel: `tunnel:${tunnel.id}` })}>
+          Full record
+        </Link>
       </div>
       <TunnelFacts tunnel={tunnel} onSelect={onSelect} />
+      {carried.length > 0 && (
+        <Section title="Networks routed through it">
+          <ul className="space-y-1.5">
+            {carried.map((route) => (
+              <li key={route.id}>
+                <EntityButton target={route.network_id ? { type: "network", id: route.network_id } : { type: "route", id: route.id }} onSelect={onSelect}>
+                  <span className="font-mono">{route.destination}</span>
+                </EntityButton>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
       {parallel.length > 0 && (
         <Section title={`Parallel tunnels (${parallel.length})`}>
           <ul className="space-y-3">
@@ -137,23 +180,28 @@ function TunnelInspector({ tunnel, onSelect }: { tunnel: Tunnel; onSelect: Selec
           Open in Dependencies
         </Link>
       </Section>
+      <Evidence id={tunnel.id} />
     </>
   );
 }
 
 function HostInspector({ id, onSelect }: { id: string; onSelect: Select }) {
-  const { hostById, networkById, interfaces, tunnels } = useWorkspace();
+  const { hosts, hostById, networkById, interfaces, tunnels, routes } = useWorkspace();
   const open = useRecorder();
   const path = useWorkspacePath();
   const host = hostById.get(id)!;
   const own = interfaces.filter((item) => item.host_id === id);
+  const table = routes.filter((route) => route.host_id === id);
+  const twins = possibleDuplicates(host, hosts, interfaces);
   const attached = tunnels.filter((t) => t.source_host_id === id || t.target_host_id === id);
   return (
     <>
       <header>
         <p className="muted text-xs">Host</p>
         <h2 className="break-words text-lg font-medium leading-snug">{hostName(host)}</h2>
+        {!host.hostname && host.observed_name && <p className="muted">Hostname not identified</p>}
       </header>
+      <ReviewBar item={{ type: "host", id }} record={host} />
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn" onClick={() => open({ form: "host-edit", id })}>
           Edit
@@ -167,7 +215,7 @@ function HostInspector({ id, onSelect }: { id: string; onSelect: Select }) {
       </div>
       <Facts>
         <Fact name="Role">{host.primary_role}</Fact>
-        <Fact name="Evidence">{host.evidence_source}</Fact>
+        <Trust record={host} />
         <Fact name="Recorded">
           <Time value={host.created_at} />
         </Fact>
@@ -209,16 +257,48 @@ function HostInspector({ id, onSelect }: { id: string; onSelect: Select }) {
           ))}
         </ul>
       </Section>
+      {table.length > 0 && (
+        <Section title={`Routing table (${table.length})`}>
+          <ul className="max-h-60 space-y-1.5 overflow-y-auto">
+            {table.map((route) => (
+              <li key={route.id}>
+                <EntityButton target={{ type: "route", id: route.id }} onSelect={onSelect}>
+                  <span className="font-mono text-xs">{routeVia(route)}</span>
+                </EntityButton>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+      {twins.length > 0 && (
+        <Section title="Possibly the same host">
+          <p className="muted">These share an address or hostname. That is normal behind different pivots.</p>
+          <ul className="space-y-1.5">
+            {twins.map((twin) => (
+              <li key={twin.id}>
+                <EntityButton target={{ type: "host", id: twin.id }} onSelect={onSelect}>
+                  {hostName(twin)}
+                </EntityButton>
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="btn" onClick={() => open({ form: "host-merge", id })}>
+            Merge…
+          </button>
+        </Section>
+      )}
+      <Evidence id={id} />
     </>
   );
 }
 
 function NetworkInspector({ id, onSelect }: { id: string; onSelect: Select }) {
-  const { networkById, networks, interfaces, hostById } = useWorkspace();
+  const { networkById, networks, interfaces, hostById, routes } = useWorkspace();
   const open = useRecorder();
   const network = networkById.get(id)!;
   const members = interfaces.filter((item) => item.network_id === id);
-  const twins = networks.filter((other) => other.id !== id && other.cidr === network.cidr);
+  const twins = sameRange(network, networks);
+  const ways = routes.filter((route) => route.network_id === id && !members.some((m) => m.host_id === route.host_id));
   return (
     <>
       <header>
@@ -226,6 +306,7 @@ function NetworkInspector({ id, onSelect }: { id: string; onSelect: Select }) {
         <h2 className="break-words text-lg font-medium leading-snug">{network.label ?? network.cidr}</h2>
         <p className="font-mono">{network.cidr}</p>
       </header>
+      <ReviewBar item={{ type: "network", id }} record={network} />
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn" onClick={() => open({ form: "network-edit", id })}>
           Edit
@@ -235,6 +316,7 @@ function NetworkInspector({ id, onSelect }: { id: string; onSelect: Select }) {
         </button>
       </div>
       <Facts>
+        <Trust record={network} />
         <Fact name="Scope">{network.is_target_scope ? "authorised target" : "not marked in scope"}</Fact>
         <Fact name="Recorded">
           <Time value={network.created_at} />
@@ -257,6 +339,9 @@ function NetworkInspector({ id, onSelect }: { id: string; onSelect: Select }) {
               </li>
             ))}
           </ul>
+          <button type="button" className="btn" onClick={() => open({ form: "network-merge", id })}>
+            Merge…
+          </button>
         </Section>
       )}
       <Section title="Hosts on this network">
@@ -272,6 +357,21 @@ function NetworkInspector({ id, onSelect }: { id: string; onSelect: Select }) {
           ))}
         </ul>
       </Section>
+      {ways.length > 0 && (
+        <Section title="Hosts with a route to it">
+          <ul className="space-y-1.5">
+            {ways.map((route) => (
+              <li key={route.id}>
+                <EntityButton target={{ type: "route", id: route.id }} onSelect={onSelect}>
+                  {hostName(hostById.get(route.host_id))}
+                </EntityButton>{" "}
+                <span className="muted">{route.gateway ? `via ${route.gateway}` : route.interface_name}</span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+      <Evidence id={id} />
     </>
   );
 }
@@ -287,13 +387,16 @@ function InterfaceInspector({ id, onSelect }: { id: string; onSelect: Select }) 
         <p className="muted text-xs">Interface</p>
         <h2 className="font-mono text-lg font-medium">{item.ip_address}</h2>
       </header>
+      <ReviewBar item={{ type: "interface", id }} record={item} />
       <div>
         <button type="button" className="btn" onClick={() => open({ form: "interface-edit", id })}>
           Edit
         </button>
       </div>
       <Facts>
+        <Trust record={item} />
         <Fact name="Name">{item.interface_name ?? <span className="muted">not recorded</span>}</Fact>
+        <Fact name="MAC">{item.mac_address ? <span className="font-mono">{item.mac_address}</span> : <span className="muted">not recorded</span>}</Fact>
         <Fact name="Host">
           <EntityButton target={{ type: "host", id: item.host_id }} onSelect={onSelect}>
             {hostName(hostById.get(item.host_id))}
@@ -315,12 +418,63 @@ function InterfaceInspector({ id, onSelect }: { id: string; onSelect: Select }) 
           <span className="break-all font-mono text-xs">{item.id}</span>
         </Fact>
       </Facts>
+      <Evidence id={id} />
+    </>
+  );
+}
+
+function RouteInspector({ id, onSelect }: { id: string; onSelect: Select }) {
+  const { routes, hostById, networkById, tunnelById } = useWorkspace();
+  const route = routes.find((candidate) => candidate.id === id)!;
+  const network = route.network_id ? networkById.get(route.network_id) : undefined;
+  const tunnel = route.tunnel_id ? tunnelById.get(route.tunnel_id) : undefined;
+  return (
+    <>
+      <header>
+        <p className="muted text-xs">Routing table entry</p>
+        <h2 className="font-mono text-lg font-medium">{route.destination}</h2>
+      </header>
+      <p className="muted">
+        The host is configured to send traffic for this range here. That does not show that anything answers.
+      </p>
+      <ReviewBar item={{ type: "route", id }} record={route} />
+      <Facts>
+        <Trust record={route} />
+        <Fact name="On host">
+          <EntityButton target={{ type: "host", id: route.host_id }} onSelect={onSelect}>
+            {hostName(hostById.get(route.host_id))}
+          </EntityButton>
+        </Fact>
+        <Fact name="Gateway">{route.gateway ? <span className="font-mono">{route.gateway}</span> : <span className="muted">directly attached</span>}</Fact>
+        <Fact name="Interface">{route.interface_name ?? <span className="muted">not recorded</span>}</Fact>
+        <Fact name="Metric">{route.metric ?? <span className="muted">not recorded</span>}</Fact>
+        <Fact name="Network">
+          {network ? (
+            <EntityButton target={{ type: "network", id: network.id }} onSelect={onSelect}>
+              {networkName(network)}
+            </EntityButton>
+          ) : (
+            <span className="muted">not linked to a recorded network</span>
+          )}
+        </Fact>
+        {tunnel && (
+          <Fact name="Through">
+            <EntityButton target={{ type: "tunnel", id: tunnel.id }} onSelect={onSelect}>
+              {tunnelEnds(tunnel, hostById)}
+            </EntityButton>
+          </Fact>
+        )}
+        <Fact name="ID">
+          <span className="break-all font-mono text-xs">{route.id}</span>
+        </Fact>
+      </Facts>
+      <Evidence id={id} />
     </>
   );
 }
 
 export function Inspector({ selection, onSelect }: { selection: EntityRef; onSelect: Select }) {
-  const { hostById, networkById, tunnelById, interfaces } = useWorkspace();
+  const { hostById, networkById, tunnelById, interfaces, routes } = useWorkspace();
   const { type, id } = selection;
   const tunnel = type === "tunnel" ? tunnelById.get(id) : undefined;
   let body = <p className="muted">This record is not part of the current operation.</p>;
@@ -329,5 +483,6 @@ export function Inspector({ selection, onSelect }: { selection: EntityRef; onSel
   else if (type === "network" && networkById.has(id)) body = <NetworkInspector id={id} onSelect={onSelect} />;
   else if (type === "interface" && interfaces.some((item) => item.id === id))
     body = <InterfaceInspector id={id} onSelect={onSelect} />;
+  else if (type === "route" && routes.some((item) => item.id === id)) body = <RouteInspector id={id} onSelect={onSelect} />;
   return <div className="space-y-4">{body}</div>;
 }

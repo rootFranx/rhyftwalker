@@ -1,7 +1,7 @@
 import type { DependencyType, HostRole, TunnelState } from "../api/types";
 
 /** The recorded object behind anything drawn. Selection always works on these. */
-export type EntityType = "host" | "network" | "interface" | "tunnel";
+export type EntityType = "host" | "network" | "interface" | "tunnel" | "route";
 
 export interface EntityRef {
   type: EntityType;
@@ -11,18 +11,19 @@ export interface EntityRef {
 export const refKey = (ref: EntityRef): string => `${ref.type}:${ref.id}`;
 
 export function parseRef(value: string | null): EntityRef | null {
-  const match = /^(host|network|interface|tunnel):(.+)$/.exec(value ?? "");
+  const match = /^(host|network|interface|tunnel|route):(.+)$/.exec(value ?? "");
   return match ? { type: match[1] as EntityType, id: match[2] } : null;
 }
 
-interface Provenance {
-  /** null where the backend records no evidence source for this object type. */
-  evidenceSource: string | null;
-  createdAt: string;
-  updatedAt: string;
+/** Only what is drawn. Timestamps stay out, so a routine re-check redraws nothing. */
+interface Trust {
+  /** Reported by a source and not yet accepted by an operator. */
+  discovered: boolean;
+  /** No source sees it any longer, or none has looked for a day. */
+  stale: boolean;
 }
 
-export interface GraphNode extends Provenance {
+export interface GraphNode extends Trust {
   id: string;
   /** "listener" stands in for the missing far end of a tunnel with no target. */
   kind: "host" | "network" | "listener";
@@ -32,16 +33,15 @@ export interface GraphNode extends Provenance {
   inScope?: boolean;
 }
 
-export interface GraphLink extends Provenance {
+export interface GraphLink extends Trust {
   id: string;
-  kind: "tunnel" | "membership";
+  /** "route" is a routing-table line: the host can send there, but is not on it. */
+  kind: "tunnel" | "membership" | "route";
   ref: EntityRef;
   source: string;
   target: string;
   label: string;
   state?: TunnelState;
-  stateUpdatedAt?: string | null;
-  lastVerifiedAt?: string | null;
   /** Position among all links joining the same two nodes, in either direction. */
   parallel: { index: number; count: number; reversed: boolean };
 }

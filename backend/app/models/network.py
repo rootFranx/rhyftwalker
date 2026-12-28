@@ -7,9 +7,10 @@ from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
+from app.models.provenance import ProvenanceMixin
 
 
-class Network(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class Network(UUIDPrimaryKeyMixin, TimestampMixin, ProvenanceMixin, Base):
     __tablename__ = "networks"
 
     operation_id: Mapped[uuid.UUID] = mapped_column(

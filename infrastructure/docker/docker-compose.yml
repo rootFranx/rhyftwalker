@@ -38,6 +38,13 @@ services:
     environment:
       RHYFTWALKER_DATABASE_URL: postgresql+psycopg://rhyftwalker:rhyftwalker@postgres:5432/rhyftwalker
       RHYFTWALKER_TEST_DATABASE_URL: postgresql+psycopg://rhyftwalker_test:rhyftwalker_test@postgres-test:5432/rhyftwalker_test
+      RHYFTWALKER_INTEGRATIONS_DIR: /integrations
+    volumes:
+      # Ligolo-ng password file and Chisel log. Git-ignored; see its README.
+      - ../../integrations:/integrations:ro
+    extra_hosts:
+      # Docker Desktop provides this name itself; Docker on Linux does not.
+      - "host.docker.internal:host-gateway"
     ports:
       # Host 18080 -> container 8000. Changed from 8000:8000 because of a
       # Windows host port-reservation conflict -- Uvicorn inside the
