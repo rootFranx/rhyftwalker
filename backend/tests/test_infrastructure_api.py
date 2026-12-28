@@ -236,3 +236,22 @@ def test_events_page_backwards_without_gaps(db_client) -> None:
             break
         seen += [e["id"] for e in page]
     assert len(seen) == 5 and seen == sorted(seen, reverse=True)
+
+
+def test_lists_keep_their_order_when_a_record_is_updated(db_client):
+    op = _operation(db_client)
+    source, target = _host(db_client, op, "a"), _host(db_client, op, "b")
+    for _ in range(4):
+        _tunnel(db_client, op, source, target)
+
+    def listed() -> list[dict]:
+        return db_client.get(f"{API}/tunnels", params={"operation_id": op}).json()
+
+    before = [t["id"] for t in listed()]
+    assert before == [t["id"] for t in sorted(listed(), key=lambda t: (t["created_at"], t["id"]))]
+    for tunnel_id in before[:2]:
+        response = db_client.patch(
+            f"{API}/tunnels/{tunnel_id}/state", json={"state": "connected", "reporter": "me"}
+        )
+        assert response.status_code == 200, response.text
+    assert [t["id"] for t in listed()] == before

@@ -17,4 +17,4 @@ class DependencyRepository(CRUDRepository[Dependency]):
             .join(Tunnel, Dependency.dependent_tunnel_id == Tunnel.id)
             .where(Tunnel.operation_id == operation_id)
         )
-        return list(self.session.execute(stmt).scalars().all())
+        return self._oldest_first(stmt)

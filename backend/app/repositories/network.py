@@ -21,4 +21,4 @@ class NetworkInterfaceRepository(CRUDRepository[NetworkInterface]):
             .join(Host, NetworkInterface.host_id == Host.id)
             .where(Host.operation_id == operation_id)
         )
-        return list(self.session.execute(stmt).scalars().all())
+        return self._oldest_first(stmt)
