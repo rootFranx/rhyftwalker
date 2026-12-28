@@ -1,10 +1,11 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
+import { QueryClient } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import App from "./App";
-import { API, lab, server, writes } from "./test/server";
+import { API, lab, server, traces, writes } from "./test/server";
 
 const open = (path: string) =>
   render(
@@ -43,6 +44,11 @@ describe("workspaces", () => {
     open("topology?from=operator&to=db");
     await waitFor(() => expect(tone("tunnel:t1")).toBe("highlighted"));
     expect(tone("tunnel:t2")).toBe("dimmed");
+    // The network it crosses belongs to the route too.
+    expect(tone("network:n1")).toBe("highlighted");
+    expect(tone("interface:i1")).toBe("highlighted");
+    expect(tone("network:n2")).toBe("dimmed");
+    expect(within(screen.getByRole("complementary", { name: "Route" })).getByText("pivot leads to n1.")).toBeVisible();
     await userEvent.click(screen.getByRole("checkbox", { name: "Single points of failure" }));
     await waitFor(() => expect(tone("tunnel:t3")).toBe("critical"));
     expect(screen.getByText("2 found")).toBeVisible();
@@ -64,10 +70,73 @@ describe("workspaces", () => {
     expect(screen.getAllByRole("button", { name: /show details/ })).toHaveLength(1);
   });
 
-  it("Route Intelligence lists routes with cost and weak points", async () => {
+  it("Topology shows where a blocked route is broken", async () => {
+    open("topology?from=operator&to=db");
+    await userEvent.click(await screen.findByRole("button", { name: "Blocked 1" }));
+    await waitFor(() => expect(tone("tunnel:t2")).toBe("critical"));
+    expect(tone("tunnel:t1")).toBe("dimmed");
+    expect(screen.getByText("The second tunnel is disconnected.")).toBeVisible();
+  });
+
+  it("Route Intelligence explains a route, what it rests on and its weak points", async () => {
     open("routes?from=operator&to=db");
     expect(await screen.findByText("1 route from operator to db")).toBeVisible();
+    expect(screen.getByText("Worked out from the records, best first. Nothing was sent to test it.")).toBeVisible();
+    const [steps] = screen.getAllByRole("list", { name: "Steps" });
+    expect(within(steps).getAllByRole("listitem").length).toBeGreaterThanOrEqual(3);
+    expect(within(steps).getByText("TCP only.")).toBeVisible();
+    expect(within(steps).getByRole("link", { name: "tunnel t1" })).toHaveAttribute("href", "/operations/op-1/topology?sel=tunnel%3At1");
+    expect(screen.getByText("1 route is blocked")).toBeVisible();
     expect(await screen.findByRole("cell", { name: /pivot → db, chisel socks/ })).toBeVisible();
+  });
+
+  it("Route Intelligence finds an address, and keeps two meanings of it apart", async () => {
+    const [first] = lab.trace.interpretations;
+    lab.trace.ambiguous = true;
+    lab.trace.interpretations = [
+      { ...first, label: "192.168.1.5, pivot on branch A", host_id: "pivot" },
+      {
+        ...first, label: "192.168.1.5, db on branch B", outcome: "unreachable", routes: [], unavailable: [],
+        reasons: [{ code: "no_way_into_network", message: "Nobody else is on branch B.", remedy: "Record a pivot.", refs: [] }],
+      },
+    ];
+    open("routes?from=operator");
+    await userEvent.type(await screen.findByRole("searchbox", { name: "Destination by name, address or range" }), "192.168.1.5");
+    await userEvent.type(screen.getByRole("spinbutton", { name: "Port" }), "443");
+    await userEvent.click(screen.getByRole("button", { name: "Trace" }));
+    expect(await screen.findByText(/192.168.1.5 fits 2 records/)).toBeVisible();
+    const unreachable = screen.getByRole("region", { name: "192.168.1.5, db on branch B" });
+    expect(within(unreachable).getByText("Nobody else is on branch B.")).toBeVisible();
+    expect(within(unreachable).getByText("Record a pivot.")).toBeVisible();
+    expect(traces.at(-1)).toContain("source=host%3Aoperator&destination=192.168.1.5&k=5&port=443");
+    const typed = () => screen.getByRole("searchbox", { name: "Destination by name, address or range" });
+    expect(typed()).toHaveValue("192.168.1.5");
+    await userEvent.selectOptions(screen.getByLabelText("to"), "db");
+    expect(typed()).toHaveValue("");
+  });
+
+  it("Route Intelligence lists what can be reached, and how far each can be trusted", async () => {
+    open("routes?from=operator");
+    expect(await screen.findByText("operator reaches 2 of 2 other hosts")).toBeVisible();
+    expect(screen.getByRole("row", { name: /db single port tcp\/443/ })).toBeVisible();
+    expect(screen.getByRole("row", { name: /branch A \(192.168.1.0\/24\) uncertain/ })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "no route 1" }));
+    expect(screen.queryByRole("row", { name: /db single port/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Trace to branch B (192.168.1.0/24)" }));
+    await waitFor(() => expect(traces.at(-1)).toContain("destination=network%3An2"));
+  });
+
+  it("asks about routes again only when a record changed", async () => {
+    const mount = vi.spyOn(QueryClient.prototype, "mount");
+    open("routes?from=operator&to=db");
+    await screen.findByText("1 route from operator to db");
+    const client = mount.mock.contexts[0] as QueryClient;
+    const asked = traces.length;
+    await client.refetchQueries({ predicate: (query) => query.queryKey.length === 3 });
+    expect(traces).toHaveLength(asked);
+    lab.tunnels[0].state = "unknown";
+    await client.refetchQueries({ predicate: (query) => query.queryKey.length === 3 });
+    await waitFor(() => expect(traces).toHaveLength(asked + 1));
   });
 
   it("Dependencies shows what a failure takes down", async () => {

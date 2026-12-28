@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useReachability } from "../../api/queries";
+import { useReach } from "../../api/analysis";
 import type { Host, HostRole, Tunnel } from "../../api/types";
 import { Empty, ErrorNote, Fact, Facts, StateMark, Time } from "../../components/common";
 import { LastSeen, TrustMark } from "../../components/trust";
@@ -45,14 +45,14 @@ function TunnelList({ title, tunnels, end }: { title: string; tunnels: Tunnel[];
 }
 
 function Dossier({ host }: { host: Host }) {
-  const { operation, hosts, interfaces, networkById, tunnels, hostById, routes } = useWorkspace();
+  const { hosts, interfaces, networkById, tunnels, hostById, routes } = useWorkspace();
   const open = useRecorder();
   const path = useWorkspacePath();
   const [, select] = useSelection();
-  const reach = useReachability(operation.id, host.id);
+  const reach = useReach(host.id);
   const own = interfaces.filter((item) => item.host_id === host.id);
   const table = routes.filter((route) => route.host_id === host.id);
-  const reached = reach.data?.reachable_host_ids.filter((id) => id !== host.id) ?? [];
+  const reached = reach.data?.hosts.filter((item) => item.outcome !== "unreachable" && item.id !== host.id).map((item) => item.id) ?? [];
 
   return (
     <article className="max-w-4xl space-y-9 p-6 lg:p-10">

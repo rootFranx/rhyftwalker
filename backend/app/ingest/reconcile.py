@@ -450,6 +450,8 @@ class _Reconciler:
                 "tunnel_type": item.tunnel_type,
                 "listener_port": item.listener_port,
                 "listener_protocol": item.listener_protocol,
+                "listener_address": item.listener_address,
+                "forwards_to": item.forwards_to,
             },
             details={**item.details, "reported_state": item.state.value},
             find=lambda: self._find_declared_tunnel(item, source, target),

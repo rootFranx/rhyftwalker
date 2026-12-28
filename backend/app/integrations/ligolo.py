@@ -125,6 +125,10 @@ def _mac(value: Optional[str]) -> Optional[str]:
     return None if value == "00:00:00:00:00:00" else value.lower()
 
 
+def _host(address: str) -> Optional[str]:
+    return address.rpartition(":")[0].strip("[]")[:255] or None
+
+
 def _port(address: str) -> Optional[int]:
     port = address.rpartition(":")[2]
     return int(port) if port.isdigit() and 0 < int(port) < 65536 else None
@@ -257,6 +261,8 @@ def _add_listener(snapshot: Snapshot, item: Listener) -> None:
             state=state[item.online],
             listener_port=_port(item.listen_address),
             listener_protocol=item.network[:16],
+            listener_address=_host(item.listen_address),
+            forwards_to=item.redirect_address[:255] or None,
             details={
                 "session_id": item.session_id,
                 "listens_on": item.listen_address,

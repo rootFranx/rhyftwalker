@@ -131,13 +131,15 @@ def _remote(text: str) -> dict[str, Any]:
     """Split one remote as Chisel logs it, such as R:127.0.0.1:1080:socks."""
     found = _REMOTE.match(text)
     if found is None:
-        return {"reverse": text.startswith("R:"), "port": None, "protocol": None, "to": text, "listen": None}
+        return {"reverse": text.startswith("R:"), "port": None, "protocol": None, "to": text, "listen": None,
+                "address": None}
     remote = found["remote"]
     return {
         "reverse": bool(found["reverse"]),
         "port": int(found["local_port"]) if 0 < int(found["local_port"]) < 65536 else None,
         "protocol": "udp" if remote.endswith("/udp") else "tcp",
         "to": remote,
+        "address": found["local_host"].strip("[]")[:255] or None,
         "listen": f"{found['local_host']}:{found['local_port']}",
     }
 
@@ -188,6 +190,8 @@ def to_snapshot(
                     state=TunnelState.CONNECTED if trusted else TunnelState.UNKNOWN,
                     listener_port=remote["port"],
                     listener_protocol=remote["protocol"],
+                    listener_address=remote["address"],
+                    forwards_to=None if socks else remote["to"][:255],
                     details={
                         "listens_on": remote["listen"],
                         "forwards_to": remote["to"],

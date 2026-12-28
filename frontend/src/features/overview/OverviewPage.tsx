@@ -1,6 +1,7 @@
 import { useMemo, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { isActive, useEvents, useJobs, useReachability, useSinglePointsOfFailure } from "../../api/queries";
+import { isActive, useEvents, useJobs } from "../../api/queries";
+import { useReach, useWeakPoints } from "../../api/analysis";
 import type { TunnelState } from "../../api/types";
 import { Empty, ErrorNote, StateGlyph, StateMark, Time } from "../../components/common";
 import { HostPicker } from "../../components/form";
@@ -114,18 +115,23 @@ function Attention() {
 }
 
 function Vantage() {
-  const { operation, hosts, hostById, tunnelById } = useWorkspace();
+  const { hosts, hostById, tunnelById } = useWorkspace();
   const [params, update] = useViewParams();
   const path = useWorkspacePath();
   const fallback = hosts.find((host) => host.primary_role === "operator") ?? hosts[0];
   const chosen = params.get("from");
   const from = chosen && hostById.has(chosen) ? chosen : fallback.id;
   const others = useMemo(() => hosts.map((h) => h.id).filter((id) => id !== from), [hosts, from]);
-  const reach = useReachability(operation.id, from);
-  const spof = useSinglePointsOfFailure(operation.id, from, others);
+  const reach = useReach(from);
+  const spof = useWeakPoints(from, null);
 
-  const reachable = new Set(reach.data?.reachable_host_ids);
-  const cutOff = others.filter((id) => !reachable.has(id));
+  const outcomes = new Map(reach.data?.hosts.map((item) => [item.id, item.outcome]));
+  const cutOff = others.filter((id) => outcomes.get(id) === "unreachable");
+  const count = (outcome: string) => others.filter((id) => outcomes.get(id) === outcome).length;
+  const caveats = [
+    count("uncertain") && `${count("uncertain")} not for certain`,
+    count("port_only") && `${count("port_only")} on a single port`,
+  ].filter(Boolean);
   const weakest = spof.data
     ? [
         ...spof.data.single_point_of_failure_hosts.map((item) => ({
@@ -163,8 +169,9 @@ function Vantage() {
             {others.length === 0
               ? "Record more hosts to see what this one reaches."
               : cutOff.length === 0
-                ? "Every recorded host can be reached."
-                : "Reached through tunnels not reported as disconnected."}
+                ? "A route to every recorded host is on record."
+                : "By recorded networks, routes and tunnels."}
+            {caveats.length > 0 && ` Of these, ${caveats.join(" and ")}.`}
           </p>
           {cutOff.length > 0 && (
             <p className="mt-3 leading-relaxed">

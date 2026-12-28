@@ -51,6 +51,7 @@ async function createLab(api: APIRequestContext) {
     tunnel_type: string,
     state: string | null,
     listener_port?: number,
+    forwards_to?: string,
   ) => {
     const id = await post("/tunnels", {
       operation_id: op,
@@ -60,6 +61,7 @@ async function createLab(api: APIRequestContext) {
       tunnel_type,
       listener_port,
       listener_protocol: listener_port ? "tcp" : undefined,
+      forwards_to,
       evidence_source: "operator notes",
     });
     if (state) await send(api, "patch", `/tunnels/${id}/state`, { state, reporter: "lead" });
@@ -70,10 +72,10 @@ async function createLab(api: APIRequestContext) {
     ligolo: await tunnel(hosts.operator, hosts.pivot1, "ligolo", "other", null),
     reverse: await tunnel(hosts.pivot1, hosts.operator, "manual", "reverse_tunnel", "reachable", 2222),
     second: await tunnel(hosts.operator, hosts.pivot2, "chisel", "socks", "reachable", 1081),
-    pivot1Db: await tunnel(hosts.pivot1, hosts.db, "manual", "port_forward", "connected", 5432),
-    pivot2Db: await tunnel(hosts.pivot2, hosts.db, "manual", "port_forward", null, 5432),
-    dbDc: await tunnel(hosts.db, hosts.dc, "manual", "port_forward", "connected", 389),
-    files: await tunnel(hosts.pivot1, hosts.files, "manual", "port_forward", "disconnected", 445),
+    pivot1Db: await tunnel(hosts.pivot1, hosts.db, "manual", "socks", "connected", 1090),
+    pivot2Db: await tunnel(hosts.pivot2, hosts.db, "manual", "socks", null, 1090),
+    dbDc: await tunnel(hosts.db, hosts.dc, "manual", "socks", "connected", 1091),
+    files: await tunnel(hosts.pivot1, hosts.files, "manual", "port_forward", "disconnected", 445, "127.0.0.1:445"),
     listener: await tunnel(hosts.pivot2, null, "manual", "reverse_tunnel", "connected", 4444),
   };
   // An hour-old report arriving late: logged, not applied.

@@ -9,7 +9,7 @@ import {
 import ForceGraph3D, { type ForceGraphMethods } from "react-force-graph-3d";
 import * as THREE from "three";
 import type { Change } from "../graph/changes";
-import { toneOf, type Emphasis } from "../graph/emphasis";
+import { toneOf, type Emphasis, type Leg } from "../graph/emphasis";
 import { refKey, type EntityRef, type GraphLink, type GraphNode, type InfrastructureGraph } from "../graph/model";
 import { exposeForE2E, markSettledForE2E, prefersReducedMotion, type CanvasHandle } from "./canvas";
 import { INFERNO, STATE_COLOR, TONE_COLOR } from "./palette";
@@ -31,8 +31,8 @@ interface Props {
   graph: InfrastructureGraph;
   selection: EntityRef | null;
   emphasis: Emphasis | null;
-  /** Tunnels of the route being shown, in the order it takes them. */
-  route: string[];
+  /** Links of the route being shown, in the order it takes them. */
+  route: Leg[];
   /** What the latest reading of the record changed. */
   changes: Change[];
   onSelect: (ref: EntityRef | null) => void;
@@ -233,13 +233,15 @@ const TopologyCanvas3D = forwardRef<CanvasHandle, Props>(function TopologyCanvas
     for (const change of changes) pulse(change.id, change.state ? STATE_COLOR[change.state] : INFERNO.ivory);
   }, [changes, still, pulse]);
 
-  const routeKey = route.join();
+  const routeKey = JSON.stringify(route);
   const latestLinks = useRef(data.links);
   latestLinks.current = data.links;
   useEffect(() => {
-    const ids = still || !routeKey ? [] : routeKey.split(",");
+    const legs = still ? [] : (JSON.parse(routeKey) as Leg[]);
     effects.current?.trace(
-      ids.map((id) => (t: number) => along(latestLinks.current.find((link) => link.id === id), t)),
+      legs.map(({ id, reversed }) => (t: number) =>
+        along(latestLinks.current.find((link) => link.id === id), reversed ? 1 - t : t),
+      ),
       INFERNO.gold,
     );
   }, [routeKey, still]);

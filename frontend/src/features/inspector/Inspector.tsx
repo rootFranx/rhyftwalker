@@ -100,6 +100,16 @@ export function TunnelFacts({ tunnel, onSelect }: { tunnel: Tunnel; onSelect?: S
       <Fact name="Kind">
         <span className="font-mono text-xs">{tunnelKind(tunnel)}</span>
       </Fact>
+      {tunnel.listener_address && (
+        <Fact name="Listens at">
+          <span className="font-mono text-xs">{tunnel.listener_address}</span>
+        </Fact>
+      )}
+      {(tunnel.tunnel_type === "port_forward" || tunnel.tunnel_type === "reverse_tunnel") && (
+        <Fact name="Leads to">
+          {tunnel.forwards_to ? <span className="font-mono text-xs">{tunnel.forwards_to}</span> : <span className="muted">not recorded</span>}
+        </Fact>
+      )}
       <Trust record={tunnel} />
       <Fact name="Recorded">
         <Time value={tunnel.created_at} />

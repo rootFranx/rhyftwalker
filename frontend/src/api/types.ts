@@ -88,6 +88,8 @@ export interface Tunnel extends Provenance {
   last_verified_at: string | null;
   listener_port: number | null;
   listener_protocol: string | null;
+  listener_address: string | null;
+  forwards_to: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -121,29 +123,102 @@ export interface StateReportResult {
   state: TunnelState;
 }
 
-export interface RouteHop {
-  source_host_id: string;
-  target_host_id: string;
-  tunnel_id: string;
-  state: TunnelState;
-  cost: number;
+/** How something is known, strongest first. */
+export type Basis = "verified" | "reported" | "configured" | "inferred" | "unknown";
+export type Freshness = "current" | "ageing" | "undated" | "stale";
+export type Outcome = "reachable" | "uncertain" | "partial" | "port_only" | "unreachable";
+
+export interface RouteRef {
+  type: RecordType;
+  id: string;
 }
 
-export interface RouteAlternative {
-  nodes: string[];
-  hops: RouteHop[];
-  total_cost: number;
+export interface RoutePlace {
+  type: "host" | "network" | "address";
+  id: string | null;
+  name: string;
 }
 
-export interface RouteAlternatives {
-  reachable: boolean;
+interface Standing {
+  basis: Basis;
+  freshness: Freshness;
+  as_of: string | null;
+}
+
+export interface RouteEvidence extends RouteRef, Standing {
+  label: string;
+  source: string;
+}
+
+export interface RouteReason {
+  code: string;
+  message: string;
+  remedy: string | null;
+  refs: RouteRef[];
+}
+
+export interface RouteStep extends Standing {
+  kind: "attached" | "tunnel" | "gateway" | "beyond" | "delivery" | "member";
+  origin: RoutePlace;
+  to: RoutePlace;
+  summary: string;
+  network_id: string | null;
+  tunnel_id: string | null;
+  route_id: string | null;
+  interface_ids: string[];
+  capability: "routed" | "proxy" | "port" | "unstated" | null;
+  tunnel_state: TunnelState | null;
+  evidence: RouteEvidence[];
+  restrictions: string[];
+  assumptions: string[];
+  doubts: string[];
+  blocked: RouteReason | null;
+}
+
+export interface ExplainedRoute extends Standing {
+  key: string;
+  outcome: Outcome;
+  steps: RouteStep[];
+  carries: string;
+  port: string | null;
+}
+
+export interface Interpretation {
+  label: string;
+  host_id: string | null;
+  network_id: string | null;
+  address: string | null;
+  outcome: Outcome;
+  summary: string;
+  routes: ExplainedRoute[];
+  unavailable: ExplainedRoute[];
+  reasons: RouteReason[];
+}
+
+export interface RouteTrace {
+  source: RoutePlace;
+  destination: string;
+  port: number | null;
+  protocol: "tcp" | "udp";
+  ambiguous: boolean;
   detail: string | null;
-  alternatives: RouteAlternative[];
+  interpretations: Interpretation[];
 }
 
-export interface Reachability {
-  source_host_id: string;
-  reachable_host_ids: string[];
+export interface ReachItem {
+  id: string;
+  outcome: Outcome;
+  basis: Basis | null;
+  freshness: Freshness | null;
+  as_of: string | null;
+  tunnel_ids: string[];
+  ports: string[];
+}
+
+export interface RouteReach {
+  source: RoutePlace;
+  hosts: ReachItem[];
+  networks: ReachItem[];
 }
 
 export interface SinglePointsOfFailure {

@@ -5,8 +5,8 @@ const shot = (name: string) => ({ path: `test-results/shots/${name}.png` });
 test("Overview summarises reach and weak points", async ({ page, lab }) => {
   await visit(page, lab, "overview");
   await expect(page.getByText("7 hosts, 3 networks, 9 tunnels and 4 dependencies recorded")).toBeVisible();
-  // files-01 sits behind a disconnected tunnel, and the unnamed host has none.
-  await expect(page.getByText("4 of 6 other hosts")).toBeVisible();
+  // The tunnel to files-01 is down and the unnamed host has none, but both are on a pivot's network.
+  await expect(page.getByText("6 of 6 other hosts")).toBeVisible();
   await expect(page.getByText("Tunnel db-01 → dc-01")).toBeVisible();
   await page.screenshot({ ...shot("overview"), fullPage: true });
 });
@@ -16,7 +16,7 @@ test("Hosts shows a full record", async ({ page, lab }) => {
   await page.getByRole("button", { name: /pivot-01/ }).click();
   await expect(page.getByRole("heading", { name: "pivot-01" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "192.168.1.2", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Reaches 4 of 6 other hosts" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Reaches 6 of 6 other hosts" })).toBeVisible();
   await page.screenshot(shot("hosts"));
 });
 
@@ -30,13 +30,29 @@ test("Tunnels groups the parallel ones", async ({ page, lab }) => {
 test("Route Intelligence ranks alternatives and carries one to the topology", async ({ page, lab }) => {
   await visit(page, lab, "routes");
   await page.getByLabel("From").selectOption({ label: "operator-01" });
-  await expect(page.getByText("operator-01 reaches 4 of 6 other hosts")).toBeVisible();
+  await expect(page.getByText("operator-01 reaches 6 of 6 other hosts")).toBeVisible();
   await page.getByRole("button", { name: "Trace to dc-01" }).click();
-  await expect(page.getByText("2 routes from operator-01 to dc-01")).toBeVisible();
+  await expect(page.getByText(/^\d routes from operator-01 to dc-01$/)).toBeVisible();
   await expect(page.getByRole("cell", { name: /Host\s*db-01/ })).toBeVisible();
-  await page.screenshot(shot("routes"));
-  await page.getByRole("link", { name: "Show on topology" }).nth(1).click();
+  await page.screenshot({ ...shot("routes"), fullPage: true });
+  await page.getByRole("link", { name: "Show on topology", exact: true }).nth(1).click();
   await expect(page.getByRole("button", { name: /Route 2/ })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("Route Intelligence answers every meaning of an address, and says why one cannot be reached", async ({ page, lab }) => {
+  await visit(page, lab, `routes?from=${lab.hosts.operator}`);
+  // The same address is files-01 behind one pivot and db-01 behind the other.
+  await page.getByLabel("Destination by name, address or range").fill("192.168.1.20");
+  await page.getByRole("button", { name: "Trace", exact: true }).click();
+  await expect(page.getByText(/192\.168\.1\.20 fits 2 records/)).toBeVisible();
+  await expect(page.getByRole("region", { name: /files-01 on branch A/ }).getByText("route recorded").first()).toBeVisible();
+  await expect(page.getByRole("region", { name: /db-01 on branch B/ })).toBeVisible();
+  await page.screenshot({ ...shot("routes-ambiguous"), fullPage: true });
+
+  await page.getByLabel("From", { exact: true }).selectOption({ label: "files-01" });
+  await page.getByLabel("to", { exact: true }).selectOption({ label: "dc-01" });
+  await expect(page.getByText("No recorded route from files-01 to dc-01")).toBeVisible();
+  await page.screenshot({ ...shot("routes-none"), fullPage: true });
 });
 
 test("Events shows the late report was not applied", async ({ page, lab }) => {

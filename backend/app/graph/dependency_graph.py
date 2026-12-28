@@ -1,10 +1,7 @@
 """Builds the tunnel-to-tunnel DEPENDS_ON graph for one operation.
 
-Deliberately separate from app.graph.builder: DEPENDS_ON edges connect
-Tunnels to Tunnels (Section 5 of the architecture review), not Hosts to
-Hosts, so this is a different graph entirely from the host-connectivity
-one build_operation_graph produces, with different nodes and a
-different meaning. Nothing in app.graph.builder changes.
+Deliberately separate from app.routing: DEPENDS_ON edges connect Tunnels to
+Tunnels (Section 5 of the architecture review), not places to places.
 """
 import uuid
 

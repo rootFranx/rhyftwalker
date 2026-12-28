@@ -297,6 +297,43 @@ def test_the_migrations_and_the_models_describe_the_same_schema(server) -> None:
         assert connection.execute(query).fetchall() == from_models.execute(query).fetchall() != []
 
 
+def test_where_a_tunnel_leads_is_filled_in_from_what_its_tool_reported(server) -> None:
+    url = new_database(server, "5d1e8f0a3c72")
+    fill(url)
+    with connect(url) as c:
+        reported = {
+            "port_forward": {"listens_on": "127.0.0.1:8443", "forwards_to": "10.5.0.20:443"},
+            "reverse_tunnel": {"listens_on": "[::]:2222", "forwards_to": "10.5.0.9:22"},
+            "socks": {"listens_on": "127.0.0.1:1080", "forwards_to": "socks"},
+            "other": {},
+        }
+        for number, (kind, details) in enumerate(reported.items()):
+            tunnel = uuid.uuid4()
+            c.execute(
+                "INSERT INTO tunnels (id, operation_id, tunnel_type, technology, source_host_id, state, evidence_source, "
+                "listener_port) SELECT %s, %s, %s, 'chisel', id, 'unknown', 'manual', %s FROM hosts",
+                (tunnel, OPERATION, kind, 1000 + number),
+            )
+            c.execute(
+                "INSERT INTO observations (id, operation_id, entity_type, entity_id, source_kind, source_ref, source_name, "
+                "external_key, data, conflicts, first_observed_at, last_observed_at) "
+                "VALUES (%s, %s, 'tunnel', %s, 'chisel', 'c', 'c', %s, %s, '{}', now(), now())",
+                (uuid.uuid4(), OPERATION, tunnel, kind, json.dumps({"fields": {}, "details": details})),
+            )
+    with connect(url) as c:
+        edited = c.execute("SELECT id, updated_at FROM tunnels ORDER BY id").fetchall()
+    command.upgrade(alembic_config(url), "head")
+    with connect(url) as c:
+        found = c.execute("SELECT tunnel_type::text, listener_address, forwards_to FROM tunnels ORDER BY listener_port")
+        assert found.fetchall() == [
+            ("port_forward", "127.0.0.1", "10.5.0.20:443"),
+            ("reverse_tunnel", "::", "10.5.0.9:22"),
+            ("socks", "127.0.0.1", None),
+            ("other", None, None),
+        ]
+        assert c.execute("SELECT id, updated_at FROM tunnels ORDER BY id").fetchall() == edited
+
+
 def test_the_new_migration_can_be_undone(server) -> None:
     url = new_database(server, BEFORE_THIS_BATCH)
     fill(url)

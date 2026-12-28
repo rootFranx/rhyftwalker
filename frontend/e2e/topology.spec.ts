@@ -71,7 +71,7 @@ test("3D: rotating and zooming move the view", async ({ page, lab }) => {
 
 test("3D: route, single points of failure and impact are highlighted", async ({ page, lab }) => {
   await visitCanvas(page, lab, `topology?from=${lab.hosts.operator}&to=${lab.hosts.dc}`);
-  await expect(page.getByRole("button", { name: "Route 1, cost 3" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Route 1", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.waitForTimeout(800);
   await page.screenshot(shot("topology-3d-route"));
   await page.getByRole("checkbox", { name: "Single points of failure" }).check();
@@ -79,6 +79,18 @@ test("3D: route, single points of failure and impact are highlighted", async ({ 
   await expect(page.getByText("2 found")).toBeVisible();
   await page.waitForTimeout(800);
   await page.screenshot(shot("topology-3d-spof"));
+});
+
+test("3D: a route over a network, and a blocked one, are drawn as recorded", async ({ page, lab }) => {
+  await visitCanvas(page, lab, `topology?from=${lab.hosts.operator}&to=${lab.hosts.files}`);
+  const panel = page.getByRole("complementary", { name: "Route" });
+  await expect(panel.getByText(/pivot-01 is attached to branch A/)).toBeVisible();
+  await page.waitForTimeout(1500);
+  await page.screenshot(shot("topology-3d-network-route"));
+  await page.getByRole("button", { name: /^Blocked 1/ }).click();
+  await expect(panel.getByText("no route")).toBeVisible();
+  await page.waitForTimeout(800);
+  await page.screenshot(shot("topology-3d-blocked"));
 });
 
 test("losing the GPU mid-session switches to 2D and keeps the selection", async ({ page, lab }) => {

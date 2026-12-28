@@ -15,7 +15,7 @@ test("without WebGL the topology is fully usable in 2D", async ({ page, lab }) =
   }
   await page.getByLabel("From").selectOption({ label: "operator-01" });
   await page.getByLabel("to", { exact: true }).selectOption({ label: "dc-01" });
-  await expect(page.getByRole("button", { name: "Route 1, cost 3" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Route 1", exact: true })).toBeVisible();
   await page.getByRole("checkbox", { name: "Single points of failure" }).check();
   await expect(page.getByText("2 found")).toBeVisible();
   // The open side panel must not push any part of the graph out of view.

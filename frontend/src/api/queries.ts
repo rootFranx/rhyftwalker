@@ -19,12 +19,9 @@ import type {
   Observation,
   Operation,
   OperationEvent,
-  Reachability,
   RecordType,
   RemovalPreview,
-  RouteAlternatives,
   RoutingEntry,
-  SinglePointsOfFailure,
   Tunnel,
 } from "./types";
 
@@ -123,63 +120,6 @@ export function useEvents(operationId: string) {
       }),
     initialPageParam: undefined as number | undefined,
     getNextPageParam: (last) => (last.length < EVENT_PAGE_SIZE ? undefined : last.at(-1)?.id),
-    refetchInterval: POLL_MS,
-  });
-}
-
-export function useReachability(operationId: string, sourceId: string | null) {
-  return useQuery({
-    queryKey: ["op", operationId, "reachable", sourceId],
-    enabled: sourceId !== null,
-    queryFn: ({ signal }) =>
-      request<Reachability>("/routes/reachable", {
-        params: { operation_id: operationId, source_host_id: sourceId! },
-        signal,
-      }),
-    refetchInterval: POLL_MS,
-  });
-}
-
-export function useAlternatives(
-  operationId: string,
-  sourceId: string | null,
-  destinationId: string | null,
-  k: number,
-) {
-  return useQuery({
-    queryKey: ["op", operationId, "alternatives", sourceId, destinationId, k],
-    enabled: sourceId !== null && destinationId !== null && sourceId !== destinationId,
-    queryFn: ({ signal }) =>
-      request<RouteAlternatives>("/routes/alternatives", {
-        params: {
-          operation_id: operationId,
-          source_host_id: sourceId!,
-          destination_host_id: destinationId!,
-          k,
-        },
-        signal,
-      }),
-    refetchInterval: POLL_MS,
-  });
-}
-
-export function useSinglePointsOfFailure(
-  operationId: string,
-  sourceId: string | null,
-  destinationIds: string[],
-) {
-  return useQuery({
-    queryKey: ["op", operationId, "spof", sourceId, destinationIds],
-    enabled: sourceId !== null && destinationIds.length > 0,
-    queryFn: ({ signal }) =>
-      request<SinglePointsOfFailure>("/routes/single-points-of-failure", {
-        params: {
-          operation_id: operationId,
-          source_host_id: sourceId!,
-          destination_host_ids: destinationIds,
-        },
-        signal,
-      }),
     refetchInterval: POLL_MS,
   });
 }

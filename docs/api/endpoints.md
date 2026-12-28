@@ -1,6 +1,6 @@
 # RHYFTWALKER API Reference
 
-Current state as of version 0.6.0. All endpoints are under `/api/v1`.
+Current state as of version 0.7.0. All endpoints are under `/api/v1`.
 This is a living reference to the whole current API surface, not a
 per-phase log -- see `docs/development/PHASE_1_LOG.md`,
 `PHASE_2_LOG.md`, `PHASE_3_LOG.md`, `PHASE_4_LOG.md` and
@@ -115,15 +115,18 @@ These rules also hold everywhere, and are not repeated:
   "socks"|"port_forward"|"reverse_tunnel"|"other", "technology":
   "ligolo"|"chisel"|"manual"|"simulated", "source_host_id": uuid,
   "target_host_id"?: uuid, "listener_port"?: int,
-  "listener_protocol"?: str, "evidence_source"?: str}` -> `201`
-  `TunnelRead`. `state` always starts `"unknown"` -- it is never set at
+  "listener_protocol"?: str, "listener_address"?: str,
+  "forwards_to"?: str, "evidence_source"?: str}` -> `201`
+  `TunnelRead`. `forwards_to` is where a single forwarded port comes out,
+  as the target host sees it: `10.5.0.20:443`. Anything else is `422`. `state` always starts `"unknown"` -- it is never set at
   creation, only by the state-report endpoint below.
 - `GET /tunnels?operation_id=<uuid>` -> list of `TunnelRead`.
 - `GET /tunnels/{tunnel_id}` -> `TunnelRead`. It includes
   `state_updated_at` (when the state was last reported; null if never) and
   `last_verified_at` (when a connected tool last confirmed the state).
 - `PATCH /tunnels/{tunnel_id}` -- `target_host_id`, `listener_port`,
-  `listener_protocol`, `evidence_source`. Not `state`: that only changes
+  `listener_protocol`, `listener_address`, `forwards_to`,
+  `evidence_source`. Not `state`: that only changes
   through a report, below. (Phase 4)
 - `PATCH /tunnels/{tunnel_id}/state` -- body `{"state":
   "connected"|"reachable"|"unknown"|"disconnected", "source"?:
@@ -178,6 +181,28 @@ decision approved before Phase 2 implementation began)
 
 ## Routes
 
+What the answers mean, and what they do not claim: `docs/routing.md`.
+
+- `GET /routes/trace?operation_id=<uuid>&source=<place>&destination=<place>`
+  -> `RouteTrace`. `source` is `host:<id>` or `network:<id>`. `destination`
+  can also be an address, a range or a hostname. Optional: `port`,
+  `protocol` (`tcp`, `udp`) and `k` (1-20, default 5). One entry in
+  `interpretations` for each record the destination fits, each with
+  `outcome`, `summary`, `routes` best first, `unavailable` routes that
+  something blocks, and `reasons` when there is no full route. Every step has
+  its `evidence`, `basis`, `freshness`, `restrictions`, `assumptions` and
+  `doubts`. A place given by id that is not in the operation is `404`; a
+  name or address nothing is recorded for is `200` with a `detail`.
+- `GET /routes/reach?operation_id=<uuid>&source=<place>` -> `RouteReach`:
+  every host and network of the operation with its `outcome`, the weakest
+  `basis` and `freshness` on the way, the tunnels used, and the `ports` if
+  only those get there.
+
+The next four ask from host to host. They keep their form, and since 0.7.0
+take networks and what tunnels carry into account. A hop over a shared network
+has `network_id`, and null for `tunnel_id` and `state`. Hosts of which only a
+forwarded port is reached are not reachable here.
+
 - `POST /routes/analyze` -- body `{"operation_id": uuid,
   "source_host_id": uuid, "destination_host_id": uuid}` -> `200`
   `{"reachable": bool, "detail": str | null, "hops": [...], "total_cost":
@@ -191,14 +216,16 @@ decision approved before Phase 2 implementation began)
   &destination_host_id=<uuid>&k=<int, default 5, 1-20>` -> `200`
   `{"reachable": bool, "detail": str | null, "alternatives": [{"nodes":
   [str,...], "hops": [...], "total_cost": float}, ...]}`, ordered by
-  increasing cost, capped at `k` results. `k` outside `[1, 20]` is
+  increasing cost, capped at `k` results. Parallel tunnels are separate
+  alternatives. `k` outside `[1, 20]` is
   `422`. Mirrors `/analyze`'s style: a missing or unreachable
   destination is `reachable: false` with `alternatives: []`, not a
   `404` -- deliberately consistent with its sibling endpoint, not with
   `/single-points-of-failure` below.
 - `GET /routes/single-points-of-failure?operation_id=<uuid>
   &source_host_id=<uuid>&destination_host_ids=<uuid>&destination_host_ids=<uuid>...`
-  (repeated query param; omit entirely for a vacuous but valid result)
+  (repeated query param; omit entirely for a vacuous but valid result, or
+  send `every_host=true` for all other hosts)
   -> `200` `{"source_host_id": str,
   "already_unreachable_destination_host_ids": [str,...],
   "single_point_of_failure_hosts": [{"host_id": str,

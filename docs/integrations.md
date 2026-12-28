@@ -111,7 +111,9 @@ answers **and** the log shows the session open since the server last started.
 | When each session opened, by the server's clock | log |
 
 Limits: Chisel does not report the client's hostname, interfaces or routes, so
-none are recorded. The client's address may be a NAT gateway, so it is shown as
+none are recorded. A forward to an address behind a client therefore leads
+nowhere in route analysis until you record the client's interface on that
+network. The client's address may be a NAT gateway, so it is shown as
 evidence and not as one of the host's interfaces. If the log does not include
 the server's start, sessions are recorded as unknown.
 

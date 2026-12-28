@@ -1,6 +1,6 @@
 [project]
 name = "rhyftwalker-backend"
-version = "0.6.0"
+version = "0.7.0"
 description = "RHYFTWALKER backend: network pivoting intelligence & operations platform"
 requires-python = ">=3.12"
 # Exact versions and hashes of these and everything they need are in

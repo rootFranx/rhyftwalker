@@ -31,7 +31,7 @@ test("the running backend returns exactly the fields the interface expects", asy
   expect(fields((await get(`/tunnels?${q}`))[0])).toEqual(
     keys<Api.Tunnel>(
       "id", "operation_id", "tunnel_type", "technology", "source_host_id", "target_host_id", "state",
-      "state_updated_at", "last_verified_at", "listener_port", "listener_protocol", ...PROVENANCE,
+      "state_updated_at", "last_verified_at", "listener_port", "listener_protocol", "listener_address", "forwards_to", ...PROVENANCE,
       "created_at", "updated_at",
     ),
   );
@@ -47,15 +47,37 @@ test("the running backend returns exactly the fields the interface expects", asy
   expect(fields(await get(`/dependencies/${lab.tunnels.chisel}/impact`))).toEqual(
     keys<Api.DependencyImpact>("tunnel_id", "impacted_tunnel_ids"),
   );
-  expect(fields(await get(`/routes/reachable?${route}`))).toEqual(
-    keys<Api.Reachability>("source_host_id", "reachable_host_ids"),
+  const reach = await get(`/routes/reach?${q}&source=host:${lab.hosts.operator}`);
+  expect(fields(reach)).toEqual(keys<Api.RouteReach>("source", "hosts", "networks"));
+  expect(fields(reach.hosts[0])).toEqual(
+    keys<Api.ReachItem>("id", "outcome", "basis", "freshness", "as_of", "tunnel_ids", "ports"),
   );
-  const routes = await get(`/routes/alternatives?${route}&destination_host_id=${lab.hosts.dc}`);
-  expect(fields(routes)).toEqual(keys<Api.RouteAlternatives>("reachable", "detail", "alternatives"));
-  expect(fields(routes.alternatives[0])).toEqual(keys<Api.RouteAlternative>("nodes", "hops", "total_cost"));
-  expect(fields(routes.alternatives[0].hops[0])).toEqual(
-    keys<Api.RouteHop>("source_host_id", "target_host_id", "tunnel_id", "state", "cost"),
+  const trace = await get(`/routes/trace?${q}&source=host:${lab.hosts.operator}&destination=host:${lab.hosts.files}`);
+  expect(fields(trace)).toEqual(
+    keys<Api.RouteTrace>("source", "destination", "port", "protocol", "ambiguous", "detail", "interpretations"),
   );
+  const [meaning] = trace.interpretations;
+  expect(fields(meaning)).toEqual(
+    keys<Api.Interpretation>(
+      "label", "host_id", "network_id", "address", "outcome", "summary", "routes", "unavailable", "reasons",
+    ),
+  );
+  expect(fields(meaning.routes[0])).toEqual(
+    keys<Api.ExplainedRoute>("key", "outcome", "steps", "basis", "freshness", "as_of", "carries", "port"),
+  );
+  const step = meaning.routes[0].steps[0];
+  expect(fields(step)).toEqual(
+    keys<Api.RouteStep>(
+      "kind", "origin", "to", "summary", "network_id", "tunnel_id", "route_id", "interface_ids", "capability",
+      "tunnel_state", "basis", "freshness", "as_of", "evidence", "restrictions", "assumptions", "doubts", "blocked",
+    ),
+  );
+  expect(fields(step.to)).toEqual(keys<Api.RoutePlace>("type", "id", "name"));
+  expect(fields(step.evidence[0])).toEqual(
+    keys<Api.RouteEvidence>("type", "id", "label", "source", "basis", "freshness", "as_of"),
+  );
+  const blocked = meaning.unavailable[0].steps.find((item: Api.RouteStep) => item.blocked).blocked;
+  expect(fields(blocked)).toEqual(keys<Api.RouteReason>("code", "message", "remedy", "refs"));
   const spof = await get(`/routes/single-points-of-failure?${route}&destination_host_ids=${lab.hosts.dc}`);
   expect(fields(spof)).toEqual(
     keys<Api.SinglePointsOfFailure>(

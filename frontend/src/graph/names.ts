@@ -28,3 +28,11 @@ export function tunnelEnds(tunnel: Tunnel, hosts: Map<string, Host>): string {
   if (!tunnel.target_host_id) return `${source} listener`;
   return `${source} → ${hostName(hosts.get(tunnel.target_host_id))}`;
 }
+
+/** A place as the address bar keeps it: a host id, "network:<id>", or what was typed. */
+export function placeName(value: string, hosts: Map<string, Host>, networks: Map<string, Network>): string {
+  const host = hosts.get(value);
+  if (host) return hostName(host);
+  const network = networks.get(value.replace(/^network:/, ""));
+  return network ? networkName(network) : value;
+}

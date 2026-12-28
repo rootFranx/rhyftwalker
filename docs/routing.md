@@ -1,0 +1,151 @@
+# How routes are worked out
+
+RHYFTWALKER answers "how can I get from here to there?" from what is recorded.
+It sends nothing. An answer is a conclusion from the records, never a test, and
+each step names the records it rests on.
+
+## What takes part
+
+| Recorded | Used as |
+| --- | --- |
+| Host, with interfaces | Where a route passes, and which networks it is attached to |
+| Network | A place of its own, known by its record and never by its range |
+| Routing entry | Where a host sends a range: a gateway, an interface or a tunnel |
+| Tunnel | A way from its source to its target, limited by its kind |
+| Dependency | Doubt about a tunnel whose carrier is down |
+
+Rejected records are left out. The code is in `backend/app/routing`.
+
+## Being there, passing through, and being reached
+
+These are different, and mixing them up is how a tool claims too much:
+
+- **At a host**: connections can be opened from it. A SOCKS proxy's far end
+  gives this, and so does the starting host.
+- **Through a host**: only packets already addressed to one range pass, by that
+  host's own routing table. A route into a Ligolo-ng tunnel or to a gateway
+  gives this.
+- **Reached**: a host answers at its address. This says nothing about using it
+  to go further. A server on two networks is not a router because it is there.
+- **One port**: what a forward gives, and nothing else.
+
+## What each tunnel carries
+
+| Tunnel | Carries |
+| --- | --- |
+| SOCKS | TCP to anything its far end can reach, for programs that use the proxy |
+| Ligolo-ng agent tunnel | Any address routed into it on the proxy's host. Without a recorded route, nothing beyond the agent |
+| Port forward, reverse tunnel, Ligolo-ng listener | One port, to the place in *Leads to* |
+| Other | Only what the routes recorded into it say. Its far end is uncertain |
+
+A forward whose *Leads to* is empty reaches "a port nobody recorded" on its
+target and is used for nothing else. A forward that comes out exactly where
+another recorded tunnel listens on that host is followed into it.
+
+A tunnel is entered on its source host. From another machine it can be used only
+if its listener address is recorded and is not a loopback address.
+
+A Ligolo-ng tunnel entered by hand, with no route into it, is assumed to have
+one and is marked uncertain. One reported by Ligolo-ng is not: Ligolo-ng reports
+its routes, so a missing one is missing.
+
+## Routing tables
+
+Each host's table is read the way the machine reads it: the most specific entry
+that covers the range, then the network the host is on, then the lowest metric.
+If entries are still equal, all are kept and the route says that the choice is
+not recorded. An entry for part of a network makes that network *partly* reached.
+
+A gateway has to be on a network the host is attached to. If a recorded host has
+the gateway's address, its table decides what follows, and the assumption that
+it forwards packets is stated.
+
+## Overlapping ranges
+
+Two networks with one range stay two networks. A host sends a range to whichever
+one *it* is attached to or has a route for, so `10.5.0.0/24` behind one pivot is
+never taken for `10.5.0.0/24` behind another. If the entry leads to the wrong
+one, the answer says so.
+
+An address, a range or a name can fit several records. Every meaning is
+answered, and none is chosen.
+
+## Results
+
+| Result | Means |
+| --- | --- |
+| Route recorded | Every step is on record, and nothing recorded speaks against it |
+| Uncertain | A step is stale or inferred, a tunnel is not known to be up, or an address belongs to no recorded host |
+| Part of it | Only part of the network is covered |
+| Single port | Only the listed forwarded ports get there |
+| No route | With the reasons: what is down, missing, misdirected or not recorded |
+
+Disconnected tunnels are never used. They are used to look for routes that would
+exist if one thing were put right, which are listed as *blocked*.
+
+## How far to trust a step
+
+There are no scores. Every step has a basis and an age, and a route is as good
+as its weakest step.
+
+| Basis | Means |
+| --- | --- |
+| Confirmed by its tool | The tool that carries the tunnel said it was up in the last 5 minutes. It does not mean that traffic to the destination was seen |
+| Reported by a tool | An integration or a collector said so |
+| Entered by hand | An operator recorded it, or was the last to report the state |
+| Inferred | Follows from other records, but no record says it |
+| Not known | Nothing says |
+
+A tunnel's state counts as current for 15 minutes, is getting old after that,
+and is out of date after 24 hours or once its source has lost it. Interfaces and
+routing entries reported by a tool are out of date after 24 hours. What was
+entered by hand carries its date and does not go out of date, because nothing
+rechecks it. The limits are in `backend/app/routing/policy.py`.
+
+Routes are ordered so that one that is up comes before one that may not be,
+however long it is. Shorter ones come first after that. `total_cost` in the older
+endpoints is that ordering and nothing more.
+
+## Limits
+
+- Firewalls, access lists, NAT and missing return routes are not modelled.
+  "Route recorded" means that nothing recorded stands in the way.
+- UDP through SOCKS is not claimed, since it depends on the server and program.
+- A forward to a name instead of an address is followed only if exactly one
+  recorded host has that name.
+- From a network, routes start at the hosts recorded on it, as if one of them
+  were used. The first step names it.
+- No route passes a host twice.
+- Which of a host's networks a new connection leaves by is taken from its
+  routing table. Policy routing and network namespaces are not known.
+
+## Speed
+
+`backend/benchmarks/routes.py` measures the API, database included. Median
+milliseconds, on the developer's machine in Docker with an in-memory database.
+"First" follows a change to a record; "repeated" does not.
+
+| 1,000 hosts, 40 pivots | Before | First | Repeated |
+| --- | --- | --- | --- |
+| Reachable hosts | 20 | 47 | 12 |
+| Five routes to one host | 21 | 51 | 12 |
+| Weak points towards every host | 1391 | 50 | 17 |
+| Every host and network, with evidence | none | 57 | 20 |
+| Explained routes to one host | none | 52 | 18 |
+
+The first engine found 36 of the 999 hosts, because it did not know what
+networks its pivots were on. The quick questions take longer than before after a
+change, because there is far more to read.
+
+Two harder cases, first and repeated:
+
+| | 1,000 hosts, 250 pivots on one range, three tunnels each | 5,000 hosts |
+| --- | --- | --- |
+| Every host and network, with evidence | 135 / 72 | 308 / 63 |
+| Explained routes to one host | 258 / 261 | 295 / 136 |
+| Explained dead end | 320 / 208 | 287 / 69 |
+| Weak points towards every host | 267 / 209 | 344 / 109 |
+
+Records are read once and kept until any of them changes. The interface asks
+again when a record it has read is different, or after a minute, because records
+also grow old. It does not ask on every 15-second refresh.

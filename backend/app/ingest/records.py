@@ -62,6 +62,8 @@ class ObservedTunnel:
     state: TunnelState
     listener_port: Optional[int] = None
     listener_protocol: Optional[str] = None
+    listener_address: Optional[str] = None
+    forwards_to: Optional[str] = None
     details: dict[str, Any] = field(default_factory=dict)
 
 
