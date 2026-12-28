@@ -1,10 +1,11 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { getSession, setSession } from "./api/session";
+import { REPORT_EVERY_MS } from "./features/access/activity";
 import { describeEvent, namesInLog } from "./features/events/describe";
 import { event, host, tunnel } from "./test/lab";
 import { API, lab, server, writes } from "./test/server";
@@ -45,9 +46,67 @@ describe("signing in", () => {
     window.history.replaceState(null, "", "/#sign-in=used-code");
     open();
     expect(await screen.findByText(/already used/)).toBeVisible();
-    await userEvent.type(screen.getByLabelText("Or paste the link here"), "http://localhost:4173/#sign-in=good-code");
+    await userEvent.type(screen.getByLabelText("Or paste the link here"), "http://127.0.0.1:4173/#sign-in=good-code");
     await userEvent.click(await button("Sign in"));
     expect(await screen.findByRole("heading", { name: "Operations" })).toBeVisible();
+  });
+
+  it.each([
+    ["used or expired", "used-code"],
+    ["cut short", ""],
+    ["malformed", "%00<script>"],
+  ])("keeps a session when a link that is %s is opened", async (_, code) => {
+    window.history.replaceState(null, "", `/#sign-in=${code}`);
+    open();
+    expect(await screen.findByRole("heading", { name: "Operations" })).toBeVisible();
+    await waitFor(() => expect(window.location.hash).toBe(""));
+    await new Promise((done) => setTimeout(done, 100));
+    expect(getSession()).toBe("test-session");
+    expect(screen.getByRole("heading", { name: "Operations" })).toBeVisible();
+  });
+
+  it("does not show the current session to a link's server, and keeps it when that cannot be reached", async () => {
+    let sent: string | null = "nothing yet";
+    server.use(
+      http.post(`${API}/session`, ({ request }) => {
+        sent = request.headers.get("Authorization");
+        return HttpResponse.error();
+      }),
+    );
+    window.history.replaceState(null, "", "/#sign-in=good-code");
+    open();
+    await waitFor(() => expect(sent).toBeNull());
+    await new Promise((done) => setTimeout(done, 100));
+    expect(getSession()).toBe("test-session");
+  });
+
+  it("takes a link pasted into a tab that is already open", async () => {
+    setSession(null);
+    open();
+    await screen.findByText(/rhyftwalker link/);
+    window.location.hash = "#sign-in=good-code";
+    expect(await screen.findByRole("heading", { name: "Operations" })).toBeVisible();
+    expect(getSession()).toBe("new-session");
+    expect(window.location.hash).toBe("");
+  });
+
+  it("reports use, at most once a minute, and nothing when only the page is active", async () => {
+    let reports = 0;
+    server.use(http.post(`${API}/session/activity`, () => (reports++, new HttpResponse(null, { status: 204 }))));
+    open();
+    await screen.findByRole("heading", { name: "Operations" });
+    fireEvent.pointerMove(document.body);
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    await new Promise((done) => setTimeout(done, 100));
+    expect(reports).toBe(0);
+    fireEvent.keyDown(document.body, { key: "a" });
+    fireEvent.pointerDown(document.body);
+    await waitFor(() => expect(reports).toBe(1));
+    const later = Date.now() + REPORT_EVERY_MS;
+    vi.spyOn(Date, "now").mockReturnValue(later);
+    fireEvent.wheel(document.body);
+    await waitFor(() => expect(reports).toBe(2));
   });
 
   it("sends the session with each request and returns here when it ends", async () => {

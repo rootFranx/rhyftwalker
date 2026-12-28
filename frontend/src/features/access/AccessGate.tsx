@@ -1,17 +1,21 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { request } from "../../api/client";
 import { setSession, useSession } from "../../api/session";
 import { ErrorNote, Loading } from "../../components/common";
 import { Field } from "../../components/form";
+import { useActivityReports } from "./activity";
 
 const COMMAND = "docker compose -f infrastructure/docker/docker-compose.yml exec backend rhyftwalker link";
-const IN_LINK = /[#&]sign-in=([\w-]+)/;
+const IN_LINK = /[#&]sign-in=([^&]*)/;
 
 const codeIn = (text: string) => IN_LINK.exec(text)?.[1] ?? text.trim();
+const linkIsOpen = () => IN_LINK.test(window.location.hash);
 
+/** A session that is already there stays unless the code brings a new one. */
 async function signIn(code: string) {
-  const { token } = await request<{ token: string }>("/session", { method: "POST", body: { code } });
+  if (!/^[\w-]{1,200}$/.test(code)) throw new Error("This is not a complete sign-in link. Copy it again, or create a new one.");
+  const { token } = await request<{ token: string }>("/session", { method: "POST", body: { code }, anonymous: true });
   setSession(token);
 }
 
@@ -61,31 +65,40 @@ function SignIn({ failure }: { failure: Error | null }) {
 export function AccessGate({ children }: { children: ReactNode }) {
   const session = useSession();
   const client = useQueryClient();
-  const [code, setCode] = useState(() => IN_LINK.exec(window.location.hash)?.[1] ?? null);
+  const [opening, setOpening] = useState(linkIsOpen);
   const [failure, setFailure] = useState<Error | null>(null);
-  const started = useRef(false);
+  useActivityReports(session !== null);
 
   useEffect(() => {
-    if (!code || started.current) return;
-    started.current = true;
-    // Out of the address bar and history before anything else happens.
-    window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
-    signIn(code)
-      .catch(setFailure)
-      .finally(() => setCode(null));
-  }, [code]);
+    const openLink = () => {
+      if (!linkIsOpen()) return;
+      const code = codeIn(window.location.hash);
+      // Out of the address bar and history before anything else happens.
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+      setOpening(true);
+      setFailure(null);
+      signIn(code)
+        .catch(setFailure)
+        .finally(() => setOpening(false));
+    };
+    openLink();
+    // A link pasted into a tab that is already open does not reload the page.
+    window.addEventListener("hashchange", openLink);
+    return () => window.removeEventListener("hashchange", openLink);
+  }, []);
 
   useEffect(() => {
     // What was read in one session is not left in memory for the next.
     if (!session) client.clear();
   }, [session, client]);
 
-  if (code) {
+  if (session) return children;
+  if (opening) {
     return (
       <main className="p-8">
         <Loading what="session" />
       </main>
     );
   }
-  return session ? children : <SignIn failure={failure} />;
+  return <SignIn key={failure?.message} failure={failure} />;
 }

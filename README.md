@@ -48,9 +48,18 @@ docker compose -f infrastructure/docker/docker-compose.yml exec backend rhyftwal
 Open the link the second command prints. It signs that browser in and works
 once. The database is created, or backed up and upgraded, by the first command.
 
-- Interface: http://localhost:4173
-- API: http://localhost:18080 (18080 because Windows reserves 8000 on some
+- Interface: http://127.0.0.1:4173
+- API: http://127.0.0.1:18080 (18080 because Windows reserves 8000 on some
   machines)
+
+Use `127.0.0.1`, not `localhost`; `docs/security.md` says why.
+
+On Windows, close `backups/` and `integrations/` to other accounts on the
+machine. Once is enough:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/protect-folders.ps1
+```
 
 To stop, leave out `-v`, which would delete the database:
 
@@ -66,7 +75,7 @@ Every suite runs in its own Compose project with an in-memory database, on a
 network the development database is not part of.
 
 ```bash
-# Backend: 534 tests, then types and lint
+# Backend: 550 tests, then types and lint
 docker compose -f infrastructure/docker/docker-compose.test.yml run --rm --build tests
 docker compose -f infrastructure/docker/docker-compose.test.yml run --rm tests sh -c "mypy app && ruff check ."
 
@@ -95,16 +104,25 @@ interface is pinned by `package-lock.json`, and every base image by digest.
 
 ## Local development without Docker
 
-Backend:
+Needs Python 3.12 or later, Node 22 or later and a PostgreSQL 16 server.
+Backups, and so upgrades of a database that is in use, also need PostgreSQL's
+`pg_dump` and `pg_restore` 16 on the PATH.
+
+Backend, in a virtual environment:
 ```bash
 cd backend
 pip install -e ".[dev]"
-cp ../.env.example .env   # edit both database URLs to point at a local Postgres
-createdb rhyftwalker_test # once; pytest drops every table in this database
+cp ../.env.example .env    # edit both database URLs
+createdb rhyftwalker       # once
+createdb rhyftwalker_test  # once; pytest drops every table in this database
 rhyftwalker upgrade
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --port 18080
+```
+
+In a second terminal, in the same folder and environment:
+```bash
 rhyftwalker link
-pytest
+pytest                     # needs Linux with iproute2; elsewhere use Docker, above
 ```
 
 Frontend:
@@ -115,8 +133,6 @@ npm ci
 npm run dev
 ```
 
-The development server runs on another port, which the API refuses until told:
-start the backend with
-`RHYFTWALKER_CORS_ORIGINS='["http://localhost:5173"]'` and
-`RHYFTWALKER_PUBLIC_URL=http://localhost:5173`. Set `RHYFTWALKER_API_DOCS=true`
-for interactive documentation at `/docs`.
+The development server runs on another port, which the API refuses until told.
+Uncomment the two lines for it in `backend/.env` before starting the backend.
+Set `RHYFTWALKER_API_DOCS=true` for interactive documentation at `/docs`.

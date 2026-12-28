@@ -11,17 +11,42 @@ COMPOSE exec backend rhyftwalker link
 ```
 
 The link works once, within 10 minutes. The browser it is opened in stays
-signed in for up to 7 days, or until 12 hours pass without use.
+signed in for up to 7 days, or until nobody has used it for 12 hours. Use means a
+click, a key press, a scroll or a touch. An open page refreshing itself does not
+count.
 
 | Command (`COMPOSE exec backend rhyftwalker ...`) | |
 | --- | --- |
 | `link` | Sign a browser in |
-| `token NAME --days 30` | A token for a script, shown once. Send it as `Authorization: Bearer <token>` |
+| `token NAME --days 30` | A token for a script, shown once. Send it as `Authorization: Bearer <token>` to `http://127.0.0.1:18080`. It can do everything you can, including delete, until it ends |
 | `access` | Everything that currently has access |
 | `revoke ID`, `revoke --all` | End it at once |
 
-On Linux, `backups/` must be writable by user 10001, and the files in
-`integrations/` readable by it: `sudo chown 10001 backups`.
+## Who can open the folders
+
+`backups/` holds everything recorded, and `integrations/` holds tool passwords
+and logs. Neither is encrypted.
+
+**Windows.** A folder made outside your user profile can usually be read, and
+often changed, by every account on the machine. Someone signed in as another
+user could copy an engagement's data, read a Ligolo-ng password, or replace a
+backup together with its manifest so that it still passes its check. Run this
+once, as the account you use RHYFTWALKER with:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/protect-folders.ps1
+```
+
+It limits both folders, and everything put in them later, to your account,
+administrators and Windows itself, and checks the result. Administrators can
+always get in; only encryption keeps them out. A file **moved** in from
+elsewhere keeps its old permissions, so run it again after moving one. The file
+modes RHYFTWALKER sets have no effect on Windows. To undo it:
+`icacls backups /reset /T`, and the same for `integrations`.
+
+**Linux.** Backup files are created readable by their owner only, user 10001 in
+Docker. `backups/` must be writable by user 10001, and the files in
+`integrations/` readable by it: `sudo chown 10001 backups && chmod 700 backups`.
 
 ## Backup
 
@@ -106,7 +131,8 @@ checking them out.
 Every change is logged with when it happened, when it was logged, its source,
 who asked for it, which record it concerns, and the values before and after.
 The database refuses to change or delete events, except when an operation's
-history is erased.
+history is erased. Emptying the whole table with `TRUNCATE` is not refused;
+nothing in RHYFTWALKER does that, and it needs direct access to the database.
 
 Events from before version 0.6.0 do not say who acted or which record they
 concern. Those fields are empty for them, not guessed.

@@ -35,6 +35,7 @@ services:
       # The source folder is not writable for them.
       MYPY_CACHE_DIR: /tmp/mypy
       RUFF_CACHE_DIR: /tmp/ruff
+      PYTEST_ADDOPTS: -o cache_dir=/tmp/pytest
     depends_on:
       postgres-test:
         condition: service_healthy

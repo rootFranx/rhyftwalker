@@ -3,7 +3,8 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   plugins: [react()],
-  server: { port: 5173 },
+  // Not localhost, for the reason given in src/api/client.ts.
+  server: { host: "127.0.0.1", port: 5173, strictPort: true },
   build: {
     // three.js is ~1.3 MB on its own; it is lazy-loaded with the 3D canvas.
     chunkSizeWarningLimit: 1500,

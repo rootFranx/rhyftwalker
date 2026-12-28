@@ -31,7 +31,7 @@ services:
     command: sh -c "rhyftwalker upgrade && rhyftwalker token e2e --days 1 > /access/token && rhyftwalker link > /access/link && chmod 644 /access/*"
     environment: &backend-environment
       RHYFTWALKER_DATABASE_URL: postgresql+psycopg://rhyftwalker_e2e:rhyftwalker_e2e@postgres:5432/rhyftwalker_e2e
-      # The suite's own requests use the service name; the browser uses localhost.
+      # The suite's own requests use the service name; the browser uses 127.0.0.1.
       RHYFTWALKER_ALLOWED_HOSTS: '["localhost", "127.0.0.1", "backend"]'
     volumes:
       - access:/access
@@ -86,10 +86,10 @@ services:
     ipc: host
     environment:
       E2E_API_URL: http://backend:8000/api/v1
-      # The shipped bundle calls localhost, so the browser maps those
+      # The shipped bundle calls 127.0.0.1, so the browser maps those
       # addresses onto the services. rebind.example is a hostile name that has
       # been pointed at this machine. The production build is tested as is.
-      E2E_HOST_RULES: MAP localhost:4173 frontend:4173,MAP localhost:18080 backend:8000,MAP rebind.example:4173 frontend:4173,MAP rebind.example:18080 backend:8000
+      E2E_HOST_RULES: MAP 127.0.0.1:4173 frontend:4173,MAP 127.0.0.1:18080 backend:8000,MAP rebind.example:4173 frontend:4173,MAP rebind.example:18080 backend:8000
     volumes:
       - ../../frontend/test-results:/e2e/test-results
       - access:/access:ro

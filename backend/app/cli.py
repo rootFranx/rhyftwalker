@@ -11,12 +11,19 @@ from app.core.db import SessionLocal
 from app.maintenance import backup as backups
 from app.maintenance.database import MaintenanceError
 from app.maintenance.upgrade import upgrade_database
-from app.models.access import GrantKind
+from app.models.access import LABEL_LENGTH, GrantKind
 
 
 def _when(value: datetime | str) -> str:
     moment = datetime.fromisoformat(value) if isinstance(value, str) else value
     return f"{moment:%Y-%m-%d %H:%M} UTC"
+
+
+def _token_name(text: str) -> str:
+    name = text.strip()
+    if not 1 <= len(name) <= LABEL_LENGTH or not name.isprintable():
+        raise argparse.ArgumentTypeError(f"use 1 to {LABEL_LENGTH} printable characters, not {len(name)}")
+    return name
 
 
 def _link(_: argparse.Namespace) -> None:
@@ -107,7 +114,7 @@ def _parser() -> argparse.ArgumentParser:
 
     add("link", _link, "print a one-time sign-in link")
     token = add("token", _token, "print a new token for a script")
-    token.add_argument("name", help="what will use it, shown in the event log")
+    token.add_argument("name", type=_token_name, help="what will use it, shown in the event log")
     token.add_argument("--days", type=int, choices=range(1, 366), default=30, metavar="1-365")
     add("access", _access, "list open sessions, links and tokens")
     ended = add("revoke", _revoke, "end a session or token")

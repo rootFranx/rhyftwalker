@@ -25,16 +25,19 @@ class Settings(BaseSettings):
     )
     log_level: str = Field(default="INFO")
 
-    # The addresses the interface is opened at. A page from anywhere else is
-    # refused, so list a development server here only while using one:
-    # RHYFTWALKER_CORS_ORIGINS='["http://localhost:4173", "http://localhost:5173"]'
+    # Browsers are only ever sent to 127.0.0.1. They try "localhost" as ::1 first,
+    # where another program can listen in our place and be given the session.
+    #
+    # The address the interface is opened at. A page from anywhere else is
+    # refused, so change this only while using a development server:
+    # RHYFTWALKER_CORS_ORIGINS='["http://127.0.0.1:5173"]'
     cors_origins: list[str] = Field(
-        default_factory=lambda: ["http://localhost:4173", "http://127.0.0.1:4173"]
+        default_factory=lambda: ["http://127.0.0.1:4173"]
     )
     # Names this API answers to. A web page that points its own name here is refused.
     allowed_hosts: list[str] = Field(default_factory=lambda: ["localhost", "127.0.0.1"])
     # Where sign-in links point.
-    public_url: str = "http://localhost:4173"
+    public_url: str = "http://127.0.0.1:4173"
     # Serves /docs and /openapi.json, which describe every endpoint.
     api_docs: bool = False
 

@@ -413,3 +413,24 @@ def test_backups_made_within_one_second_do_not_collide(server, tmp_path) -> None
     for _ in range(3):
         backups.create_backup(url, tmp_path, "retry")
     assert len(backups.list_backups(tmp_path)) == 3
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no file modes; see scripts/protect-folders.ps1")
+def test_a_backup_is_private_while_it_is_being_written(server, tmp_path, monkeypatch) -> None:
+    url = new_database(server)
+    seen = []
+    original = backups._run
+
+    def look(program: str, *arguments: str, **options) -> None:
+        seen.extend(path.stat().st_mode & 0o777 for path in tmp_path.iterdir())
+        original(program, *arguments, **options)
+        seen.extend(path.stat().st_mode & 0o777 for path in tmp_path.iterdir())
+
+    monkeypatch.setattr(backups, "_run", look)
+    before = os.umask(0)
+    try:
+        backups.create_backup(url, tmp_path)
+    finally:
+        os.umask(before)
+    seen += [path.stat().st_mode & 0o777 for path in tmp_path.iterdir()]
+    assert len(seen) == 6 and set(seen) == {0o600}

@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.v1.background import get_integration_files, get_job_runner, get_session_factory
 from app.core.access import issue
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.db import get_db
 from app.discovery.jobs import JobRunner
 from app.main import create_app
@@ -27,6 +27,11 @@ from tests.db_safety import (
     require_safe_test_database_url,
 )
 
+
+# A developer's own .env must not decide what the tests see. The database
+# addresses stay: db_safety needs to know which one is in use.
+for _name in ("cors_origins", "allowed_hosts", "public_url", "api_docs"):
+    setattr(get_settings(), _name, Settings.model_fields[_name].get_default(call_default_factory=True))
 
 #: The guard only answers to the names it is told to.
 BASE_URL = "http://localhost"

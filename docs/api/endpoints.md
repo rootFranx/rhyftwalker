@@ -41,6 +41,8 @@ These rules also hold everywhere, and are not repeated:
 - `POST /session` -- `{"code": str}` from a sign-in link -> `201` with `token`
   and `expires_at`. A code works once.
 - `GET /session` -- what the token sent is, and when it ends.
+- `POST /session/activity` -- `204`. Someone is using the browser. Nothing else
+  delays the end of an unused session.
 - `DELETE /session` -- `204`. Ends it at once.
 
 ## Operations

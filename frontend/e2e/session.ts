@@ -8,6 +8,6 @@ export const signInLink = () => /http\S+/.exec(secret("link"))![0];
 
 export const signedIn = {
   cookies: [],
-  origins: [{ origin: "http://localhost:4173", localStorage: [{ name: "rhyftwalker.session", value: token }] }],
+  origins: [{ origin: "http://127.0.0.1:4173", localStorage: [{ name: "rhyftwalker.session", value: token }] }],
 };
 export const signedOut = { cookies: [], origins: [] };

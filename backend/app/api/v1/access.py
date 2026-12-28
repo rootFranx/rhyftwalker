@@ -11,7 +11,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.core.access import exchange_link, find_grant, revoke
+from app.core.access import exchange_link, find_grant, note_activity, revoke
 from app.core.db import get_db
 from app.events.bus import ACTOR
 from app.models.access import AccessGrant, GrantKind
@@ -67,6 +67,15 @@ def sign_in(payload: SignIn, db: Session = Depends(get_db, scope="function")) ->
 @router.get("", response_model=SessionRead)
 def get_session(grant: AccessGrant = Depends(require_access)) -> SessionRead:
     return SessionRead(kind=GrantKind(grant.kind), label=grant.label, expires_at=grant.expires_at)
+
+
+@router.post("/activity", status_code=204)
+def report_activity(
+    grant: AccessGrant = Depends(require_access), db: Session = Depends(get_db, scope="function")
+) -> None:
+    """The interface sends this when someone uses the mouse or keyboard, which
+    is all that keeps a session from ending unused."""
+    note_activity(db, grant)
 
 
 @router.delete("", status_code=204)

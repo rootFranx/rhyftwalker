@@ -2,7 +2,7 @@ import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { createLab, integration, scope } from "./lab";
 
-export const API = "http://localhost:18080/api/v1";
+export const API = "http://127.0.0.1:18080/api/v1";
 export let lab = createLab();
 /** Every write the interface sent, in order. */
 export let writes: { method: string; path: string; body: unknown }[] = [];
@@ -89,6 +89,7 @@ export const server = setupServer(
       ? HttpResponse.json({ token: "new-session" }, { status: 201 })
       : HttpResponse.json({ detail: "This link has expired or was already used." }, { status: 401 });
   }),
+  http.post(`${API}/session/activity`, () => new HttpResponse(null, { status: 204 })),
   http.delete(`${API}/session`, () => new HttpResponse(null, { status: 204 })),
   http.get(`${API}/records/:type/:id/removal`, ({ params }) =>
     HttpResponse.json(

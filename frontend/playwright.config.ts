@@ -14,7 +14,7 @@ export default defineConfig({
   reporter: "list",
   use: {
     actionTimeout: 10_000,
-    baseURL: "http://localhost:4173",
+    baseURL: "http://127.0.0.1:4173",
     storageState: signedIn,
     viewport: { width: 1440, height: 900 },
     screenshot: "only-on-failure",

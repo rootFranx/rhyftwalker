@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { API, expect, test } from "./lab";
 import { token } from "./session";
 
-const LOCAL_API = "http://localhost:18080/api/v1";
+const LOCAL_API = "http://127.0.0.1:18080/api/v1";
 
 /** A real page of another origin in the operator's signed-in browser. */
 async function hostilePage(page: Page, origin: string) {
@@ -41,7 +41,7 @@ for (const origin of ["http://attacker.example", "http://localhost:9999"]) {
         await element("img", `${api}/operations`);
         await element("script", `${api}/operations`);
         await element("iframe", `${api}/operations`);
-        await element("iframe", "http://localhost:4173/");
+        await element("iframe", "http://127.0.0.1:4173/");
         return { results, storage: localStorage.length, frames: [...document.querySelectorAll("iframe")].map((f) => {
           try { return f.contentDocument?.body?.innerText ?? null; } catch { return null; }
         }) };

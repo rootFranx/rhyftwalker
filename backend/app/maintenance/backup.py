@@ -77,6 +77,12 @@ def _manifest_path(path: Path) -> Path:
     return path.with_suffix(".json")
 
 
+def _create_private(path: Path) -> None:
+    """Readable by its owner only from the start, not once it is complete.
+    Windows ignores this; there the folder decides. See docs/operations.md."""
+    os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+
+
 def create_backup(url: str, directory: Path, reason: str = "manual") -> Backup:
     """Safe while the application is running."""
     if not directory.is_dir() or not os.access(directory, os.W_OK):
@@ -88,6 +94,7 @@ def create_backup(url: str, directory: Path, reason: str = "manual") -> Backup:
     if path.exists():
         raise MaintenanceError(f"{path.name} already exists.")
     try:
+        _create_private(partial)
         with connect(url) as connection:
             connection.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
             connection.read_only = True
@@ -102,7 +109,6 @@ def create_backup(url: str, directory: Path, reason: str = "manual") -> Backup:
                 url=url,
             )  # fmt: skip
             contents = fingerprints(connection)
-        partial.chmod(0o600)
         _run("pg_restore", "--list", str(partial))
         manifest = {
             "format": FORMAT,
@@ -116,8 +122,8 @@ def create_backup(url: str, directory: Path, reason: str = "manual") -> Backup:
             os.fsync(file.fileno())
         partial.rename(path)
         # Written last: without a manifest the archive does not count as a backup.
+        _create_private(_manifest_path(path))
         _manifest_path(path).write_text(json.dumps(manifest, indent=2) + "\n", "utf-8")
-        _manifest_path(path).chmod(0o600)
     except OSError as error:
         raise MaintenanceError(f"The backup could not be written: {error}") from error
     finally:

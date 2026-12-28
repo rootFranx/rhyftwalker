@@ -65,7 +65,7 @@ test("only bundled fonts are used and nothing is fetched from elsewhere", async 
     return [...document.fonts].filter((font) => font.status === "loaded").map((font) => font.family);
   });
   expect(new Set(loaded.map((name) => name.replaceAll('"', "")))).toEqual(new Set(["IBM Plex Sans", "IBM Plex Mono"]));
-  expect([...hosts].sort()).toEqual(["localhost:18080", "localhost:4173"]);
+  expect([...hosts].sort()).toEqual(["127.0.0.1:18080", "127.0.0.1:4173"]);
 });
 
 test("every workspace fits a narrow screen", async ({ page, lab }) => {

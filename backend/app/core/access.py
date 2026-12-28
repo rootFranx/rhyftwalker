@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.models.access import AccessGrant, GrantKind
@@ -69,12 +69,21 @@ def find_grant(session: Session, secret: str) -> Optional[AccessGrant]:
     ).one_or_none()
     if grant is None:
         return None
-    last_used = grant.last_used_at or grant.created_at
-    if grant.kind == GrantKind.SESSION.value and now - last_used > SESSION_IDLE:
-        return None
-    if grant.last_used_at is None or now - grant.last_used_at > _NOTE_USE_EVERY:
+    if grant.kind == GrantKind.SESSION.value:
+        # The page refreshes itself, so its requests do not show anyone is there.
+        # Only note_activity moves this on.
+        if now - (grant.last_used_at or grant.created_at) > SESSION_IDLE:
+            return None
+    elif grant.last_used_at is None or now - grant.last_used_at > _NOTE_USE_EVERY:
         grant.last_used_at = now
     return grant
+
+
+def note_activity(session: Session, grant: AccessGrant) -> None:
+    """Someone is using the browser. Never moves expires_at."""
+    session.execute(
+        update(AccessGrant).where(AccessGrant.id == grant.id).values(last_used_at=datetime.now(timezone.utc))
+    )
 
 
 def list_grants(session: Session) -> list[AccessGrant]:

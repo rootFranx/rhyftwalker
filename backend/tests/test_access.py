@@ -6,12 +6,14 @@ import pytest
 from fastapi.routing import APIRoute
 from sqlalchemy import select, update
 
+from app import cli
 from app.core.access import SESSION_IDLE, SESSION_LIFETIME, issue
+from app.core.config import Settings
 from app.main import create_app
 from app.models import AccessGrant, GrantKind
 from tests.api import API, Api
 
-INTERFACE = "http://localhost:4173"
+INTERFACE = "http://127.0.0.1:4173"
 OPEN = {("GET", "/api/v1/health"), ("GET", "/api/v1/health/ready"), ("POST", "/api/v1/session")}
 
 
@@ -115,6 +117,66 @@ def test_a_session_never_used_after_signing_in_also_ends(anonymous_client, db_se
     assert anonymous_client.get(f"{API}/session", headers={"Authorization": f"Bearer {token}"}).status_code == 401
 
 
+def age(session, **moved: timedelta) -> None:
+    """Moves a time of the only session into the past."""
+    grant = session.scalars(select(AccessGrant).where(AccessGrant.kind == "session")).one()
+    for name, by in moved.items():
+        setattr(grant, name, (getattr(grant, name) or grant.created_at) - by)
+    session.commit()
+
+
+def test_refreshing_does_not_keep_a_session_alive(anonymous_client, db_session) -> None:
+    """An open page asks for news every few seconds, with or without anyone there."""
+    token = sign_in(anonymous_client, link(db_session)).json()["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    for _ in range(2):
+        age(db_session, created_at=SESSION_IDLE / 2 - timedelta(minutes=1))
+        for path in ("/operations", "/session"):
+            assert anonymous_client.get(f"{API}{path}", headers=headers).status_code == 200
+    age(db_session, created_at=timedelta(minutes=3))
+    assert anonymous_client.get(f"{API}/operations", headers=headers).status_code == 401
+    # Too late to say someone is there.
+    assert anonymous_client.post(f"{API}/session/activity", headers=headers).status_code == 401
+
+
+def test_using_the_browser_keeps_a_session_alive_but_not_past_its_age(anonymous_client, db_session) -> None:
+    created = sign_in(anonymous_client, link(db_session)).json()
+    headers = {"Authorization": f"Bearer {created['token']}"}
+    nearly = SESSION_IDLE - timedelta(minutes=1)
+    for _ in range(3):
+        assert anonymous_client.post(f"{API}/session/activity", headers=headers).status_code == 204
+        age(db_session, last_used_at=nearly)
+        assert anonymous_client.get(f"{API}/operations", headers=headers).status_code == 200
+    assert anonymous_client.get(f"{API}/session", headers=headers).json()["expires_at"] == created["expires_at"]
+    assert anonymous_client.post(f"{API}/session/activity", headers=headers).status_code == 204
+    age(db_session, expires_at=SESSION_LIFETIME)
+    assert anonymous_client.post(f"{API}/session/activity", headers=headers).status_code == 401
+    assert anonymous_client.get(f"{API}/operations", headers=headers).status_code == 401
+
+
+def test_a_token_is_not_ended_by_disuse(anonymous_client, db_session) -> None:
+    token, grant = issue(db_session, GrantKind.TOKEN, "script", timedelta(days=30))
+    grant.created_at -= timedelta(days=20)
+    db_session.commit()
+    headers = {"Authorization": f"Bearer {token}"}
+    assert anonymous_client.get(f"{API}/operations", headers=headers).status_code == 200
+    db_session.expire_all()
+    assert grant.last_used_at is not None
+
+
+def test_browsers_are_never_sent_to_a_name_that_can_lead_elsewhere() -> None:
+    settings = Settings(_env_file=None)
+    assert settings.public_url == INTERFACE and settings.cors_origins == [INTERFACE]
+
+
+@pytest.mark.parametrize("name", ["", "   ", "x" * 101, "two\nlines"])
+def test_a_token_name_that_does_not_fit_is_refused_clearly(name, capsys) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["token", name])
+    assert stopped.value.code == 2
+    assert "use 1 to 100 printable characters" in capsys.readouterr().err
+
+
 def test_signing_out_ends_the_session(db_client) -> None:
     assert db_client.get(f"{API}/session").json()["kind"] == "session"
     assert db_client.delete(f"{API}/session").status_code == 204
@@ -169,7 +231,8 @@ def test_two_host_headers_are_refused(db_client) -> None:
 @pytest.mark.parametrize(
     "origin",
     [
-        "https://attacker.example", "null", "http://localhost", "http://localhost:8080", "https://localhost:4173",
+        "https://attacker.example", "null", "http://localhost", "http://localhost:8080", "https://127.0.0.1:4173",
+        "http://localhost:4173", "http://[::1]:4173", "http://127.0.0.1:8080",
         "http://localhost:4173.attacker.example", "http://attacker.example:4173", "http://localhost:5173", "",
     ],
 )  # fmt: skip

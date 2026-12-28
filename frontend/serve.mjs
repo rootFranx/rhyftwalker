@@ -9,8 +9,8 @@ import { gzipSync } from "node:zlib";
 
 const ROOT = new URL("./dist/", import.meta.url);
 const PORT = Number(process.env.PORT ?? 4173);
-const API = process.env.API_ORIGIN ?? "http://localhost:18080";
-const HOSTS = new Set((process.env.ALLOWED_HOSTS ?? "localhost,127.0.0.1").split(","));
+const API = process.env.API_ORIGIN ?? "http://127.0.0.1:18080";
+const ADDRESS = "127.0.0.1";
 const TYPES = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -60,7 +60,18 @@ const server = createServer((request, response) => {
     response.end(request.method === "HEAD" ? undefined : body);
   };
   // A page elsewhere that points its own name at this machine still sends that name.
-  if (!HOSTS.has((request.headers.host ?? "").replace(/:\d+$/, ""))) return reply(421);
+  const [, name, port] = /^(.*?)(:\d+)?$/.exec(request.headers.host ?? "");
+  if (name.toLowerCase() === "localhost" && request.url?.startsWith("/")) {
+    // Browsers try ::1 for localhost first, where another program could be
+    // listening. A session is never kept under a name that may lead there, and
+    // one an earlier version left there is cleared.
+    return reply(307, {
+      Location: `http://${ADDRESS}${port ?? ""}${request.url}`,
+      "Clear-Site-Data": '"storage"',
+      "Cache-Control": "no-store",
+    });
+  }
+  if (name !== ADDRESS) return reply(421);
   if (request.method !== "GET" && request.method !== "HEAD") return reply(405, { Allow: "GET, HEAD" });
   const path = (request.url ?? "/").split("?")[0];
   // Any address without a file extension is a page of the application.

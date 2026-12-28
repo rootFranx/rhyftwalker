@@ -1,7 +1,9 @@
 import { getSession, setSession } from "./session";
 
+// Not localhost: browsers try ::1 for it first, where another program could be
+// listening in the API's place and would be sent the session.
 export const API_BASE_URL: string =
-  (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "http://localhost:18080";
+  (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "http://127.0.0.1:18080";
 
 export class ApiError extends Error {
   constructor(
@@ -37,6 +39,8 @@ interface RequestOptions {
   body?: unknown;
   params?: Record<string, ParamValue>;
   signal?: AbortSignal;
+  /** Neither uses the current session nor ends it when refused. */
+  anonymous?: boolean;
 }
 
 async function send(path: string, options: RequestOptions): Promise<Response> {
@@ -47,7 +51,7 @@ async function send(path: string, options: RequestOptions): Promise<Response> {
   }
   const suffix = query.size > 0 ? `?${query}` : "";
 
-  const session = getSession();
+  const session = options.anonymous ? null : getSession();
   let response: Response;
   try {
     response = await fetch(`${API_BASE_URL}/api/v1${path}${suffix}`, {
