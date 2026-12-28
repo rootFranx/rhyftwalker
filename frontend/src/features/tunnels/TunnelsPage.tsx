@@ -2,7 +2,10 @@ import { Fragment } from "react";
 import { Link } from "react-router-dom";
 import type { Tunnel, TunnelState } from "../../api/types";
 import { Empty, StateMark, Time } from "../../components/common";
+import { TrustMark } from "../../components/trust";
 import { hostName, tunnelKind } from "../../graph/names";
+import { TOOL_NAME, IntegrationMark } from "../discovery/ToolsPanel";
+import { EvidenceList, ReviewBar } from "../evidence/Evidence";
 import { useRecorder } from "../../state/recorder";
 import { useSelection, useViewParams, useWorkspace, useWorkspacePath } from "../../state/workspace";
 import { TunnelFacts } from "../inspector/Inspector";
@@ -10,7 +13,7 @@ import { TunnelFacts } from "../inspector/Inspector";
 const STATES: TunnelState[] = ["connected", "reachable", "unknown", "disconnected"];
 
 export default function TunnelsPage() {
-  const { tunnels, hosts, hostById, dependencies } = useWorkspace();
+  const { tunnels, hosts, hostById, dependencies, integrations } = useWorkspace();
   const [params, update] = useViewParams();
   const [selection, select] = useSelection();
   const open = useRecorder();
@@ -27,9 +30,16 @@ export default function TunnelsPage() {
               ? "A tunnel starts at a host, so record at least one host first."
               : "Record each tunnel as you set it up, then report its state as you observe it."}
           </p>
-          <button type="button" className="btn btn-primary" onClick={() => open({ form: hosts.length < 1 ? "host" : "tunnel" })}>
-            {hosts.length < 1 ? "Record a host" : "Record a tunnel"}
-          </button>
+          <div className="flex gap-3">
+            <button type="button" className="btn btn-primary" onClick={() => open({ form: hosts.length < 1 ? "host" : "tunnel" })}>
+              {hosts.length < 1 ? "Record a host" : "Record a tunnel"}
+            </button>
+            {hosts.length > 0 && (
+              <Link className="btn" to={path("discovery", { tab: "tools" })}>
+                Connect Ligolo-ng or Chisel
+              </Link>
+            )}
+          </div>
         </Empty>
       </div>
     );
@@ -65,13 +75,25 @@ export default function TunnelsPage() {
           ))}
         </div>
       </header>
+      <div className="mb-4 flex flex-wrap items-center gap-x-8 gap-y-2">
+        {integrations.map((item) => (
+          <span key={item.id} className="inline-flex items-center gap-2.5">
+            {item.name}
+            {item.name !== TOOL_NAME[item.kind] && <span className="muted">{TOOL_NAME[item.kind]}</span>}
+            <IntegrationMark status={item.status} />
+          </span>
+        ))}
+        <Link className="link" to={path("discovery", { tab: "tools" })}>
+          {integrations.length ? "Manage tools" : "Connect Ligolo-ng or Chisel"}
+        </Link>
+      </div>
       {groups.size === 0 && <p className="muted">No tunnel is currently {filter}.</p>}
       {groups.size > 0 && (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[56rem] text-left">
             <thead className="muted border-b border-blood text-xs">
               <tr>
-                {["State", "Direction", "Kind", "State reported", "Verified", "Evidence", "Dependents"].map((name) => (
+                {["State", "Direction", "Kind", "State reported", "Verified", "Evidence", "Record", "Dependents"].map((name) => (
                   <th key={name} className="px-3 py-2 font-normal">
                     {name}
                   </th>
@@ -81,7 +103,7 @@ export default function TunnelsPage() {
             {[...groups].map(([key, group]) => (
               <tbody key={key}>
                 <tr>
-                  <th colSpan={7} scope="rowgroup" className="px-3 pb-2 pt-6 font-medium">
+                  <th colSpan={8} scope="rowgroup" className="px-3 pb-2 pt-6 font-medium">
                     {heading(group)}
                     {group.length > 1 && <span className="muted font-normal"> ({group.length} parallel)</span>}
                   </th>
@@ -112,16 +134,26 @@ export default function TunnelsPage() {
                           {tunnel.state_updated_at ? <Time value={tunnel.state_updated_at} age /> : <span className="muted">never</span>}
                         </td>
                         <td className="px-3 py-2">
-                          {tunnel.last_verified_at ? <Time value={tunnel.last_verified_at} age /> : <span className="muted">never probed</span>}
+                          {tunnel.last_verified_at ? <Time value={tunnel.last_verified_at} age /> : <span className="muted">by no tool</span>}
                         </td>
                         <td className="px-3 py-2">{tunnel.evidence_source}</td>
+                        <td className="px-3 py-2">
+                          <TrustMark record={tunnel} />
+                        </td>
                         <td className="px-3 py-2 font-mono">{dependents}</td>
                       </tr>
                       {expanded && (
                         <tr className="bg-surface">
-                          <td colSpan={7} className="px-3 py-5">
+                          <td colSpan={8} className="px-3 py-5">
                             <div className="flex flex-wrap items-start gap-x-16 gap-y-5">
-                              <TunnelFacts tunnel={tunnel} />
+                              <div className="max-w-md space-y-5">
+                                <ReviewBar item={{ type: "tunnel", id: tunnel.id }} record={tunnel} />
+                                <TunnelFacts tunnel={tunnel} />
+                              </div>
+                              <section aria-label="What sources report" className="max-w-md space-y-3">
+                                <h3 className="font-medium">What sources report</h3>
+                                <EvidenceList id={tunnel.id} />
+                              </section>
                               <div className="flex flex-col items-start gap-2">
                                 <button type="button" className="btn btn-primary" onClick={() => open({ form: "tunnel-state", id: tunnel.id })}>
                                   Report state

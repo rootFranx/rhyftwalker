@@ -3,13 +3,14 @@
 Network pivoting intelligence & operations platform for authorized
 red-team engagements and isolated lab exercises. See
 `docs/architecture/architecture-review.md` for the Phase 0 architecture
-review, `docs/api/endpoints.md` for the full current API reference, and
-`docs/development/PHASE_1_LOG.md` through `PHASE_4_LOG.md` for what each phase actually delivered (and what it could not verify in
+review, `docs/api/endpoints.md` for the full current API reference,
+`docs/integrations.md` for connecting Ligolo-ng and Chisel, and
+`docs/development/PHASE_1_LOG.md` through `PHASE_5_LOG.md` for what each phase actually delivered (and what it could not verify in
 its build environment).
 
 ## Status
 
-Phase 4 of 10 implemented. What that means concretely:
+Phase 5 of 10 implemented. What that means concretely:
 
 - **Working:** the full data model; recording and correcting operations,
   hosts, networks, interfaces, tunnels and dependencies; the
@@ -18,12 +19,20 @@ Phase 4 of 10 implemented. What that means concretely:
   with seven workspaces over them: Overview, Topology (3D, with a 2D view
   for browsers without WebGL), Hosts, Tunnels, Route Intelligence,
   Dependencies and Events. See `docs/development/PHASE_4_LOG.md`.
+- **Discovery:** interface and routing-table collection from the backend's
+  machine or, with a standalone script, any other; TCP host discovery inside
+  ranges you authorise; review of everything found before it counts as
+  confirmed; and evidence kept per source. See
+  `docs/development/PHASE_5_LOG.md`.
+- **Working against simulated answers only:** the Ligolo-ng and Chisel
+  adapters were written from each tool's source and tested with mocked
+  replies. They have not yet been run against a real session.
 - **Not yet implemented** -- absent, not stubbed: authentication on any
-  endpoint; live Ligolo-ng or Chisel adapters (Phase 5); tunnel health
-  monitoring and WebSocket updates (Phase 6), so every tunnel state is
-  what somebody reported and the interface polls every 15 seconds; the
+  endpoint; independent tunnel health checks and WebSocket updates
+  (Phase 6), so every tunnel state is what a person or its tool reported
+  and the interface polls every 15 seconds; the
   Operation Time Machine (Phase 7); What-if Simulation (Phase 8). Records
-  can be corrected but not deleted. The `Route`/`RouteStep` tables exist
+  can be corrected, rejected or merged but not deleted. The `Route`/`RouteStep` tables exist
   but nothing persists to them.
 
 ## Quick start (Docker Compose)
@@ -37,8 +46,8 @@ docker compose -f infrastructure/docker/docker-compose.yml up --build
 - Backend interactive docs: http://localhost:18080/docs
 - Frontend: http://localhost:4173
 
-On a new database, apply the migration once before opening the frontend
-(step 2 below). Every port is published on 127.0.0.1 only, because the API
+On a new database, and after every upgrade, apply the migrations before
+opening the frontend (step 2 below). Every port is published on 127.0.0.1 only, because the API
 has no authentication.
 
 **Note the backend port is 18080, not 8000** -- changed to work around
@@ -60,7 +69,7 @@ docker compose -f infrastructure/docker/docker-compose.yml build
 docker compose -f infrastructure/docker/docker-compose.yml exec backend alembic upgrade head
 
 # 3. Run the test suite (unit + integration) against the separate
-#    postgres-test database -- expect 84 passed, 1 non-blocking warning
+#    postgres-test database -- expect 197 passed, 1 non-blocking warning
 docker compose -f infrastructure/docker/docker-compose.yml up -d --wait postgres-test
 docker compose -f infrastructure/docker/docker-compose.yml exec backend pytest -v
 
@@ -83,7 +92,7 @@ curl "http://localhost:18080/api/v1/hosts?operation_id=<OPERATION_ID>"
 # impact), is in docs/api/endpoints.md -- for example:
 curl "http://localhost:18080/api/v1/routes/alternatives?operation_id=<OPERATION_ID>&source_host_id=<SOURCE_HOST_ID>&destination_host_id=<DEST_HOST_ID>&k=5"
 
-# 5. Tear down (keeps the postgres volume; add -v to also wipe data)
+# 5. Tear down. Never add -v: that deletes the database.
 docker compose -f infrastructure/docker/docker-compose.yml down
 ```
 

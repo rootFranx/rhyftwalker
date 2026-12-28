@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { dependency, host, iface, network, tunnel } from "../test/lab";
+import { dependency, host, iface, network, route, tunnel } from "../test/lab";
 import { assembleDependencies, assembleInfrastructure } from "./assemble";
 
 const build = (input: Partial<Parameters<typeof assembleInfrastructure>[0]>) =>
-  assembleInfrastructure({ hosts: [], networks: [], interfaces: [], tunnels: [], ...input });
+  assembleInfrastructure({ hosts: [], networks: [], interfaces: [], tunnels: [], routes: [], ...input });
 
 describe("assembleInfrastructure", () => {
   it("keeps identical CIDRs behind different pivots as separate networks", () => {
@@ -38,19 +38,29 @@ describe("assembleInfrastructure", () => {
     expect(links[0]).toMatchObject({ source: "host:a", target: "listener:t1" });
   });
 
-  it("carries evidence, timestamps and state, and admits when evidence is not recorded", () => {
+  it("carries how far each record can be trusted", () => {
     const { nodes, links } = build({
-      hosts: [host("a"), host("b")],
-      networks: [network("n", "10.0.0.0/24")],
-      tunnels: [tunnel("t", "a", "b")],
+      hosts: [{ ...host("a"), review_status: "discovered" }, host("b")],
+      tunnels: [{ ...tunnel("t", "a", "b"), is_stale: true }],
     });
-    expect(links[0]).toMatchObject({
-      evidenceSource: "chisel log",
-      state: "connected",
-      stateUpdatedAt: "2026-01-10T09:00:00Z",
-      lastVerifiedAt: null,
+    expect(nodes.map((n) => n.discovered)).toEqual([true, false]);
+    expect(links[0]).toMatchObject({ state: "connected", discovered: false, stale: true });
+  });
+
+  it("is unchanged by a re-check that only moves timestamps", () => {
+    const at = (last_observed_at: string) =>
+      build({ hosts: [{ ...host("a"), last_observed_at }], tunnels: [{ ...tunnel("t", "a", null), last_verified_at: last_observed_at }] });
+    expect(at("2026-01-10T09:00:15Z")).toEqual(at("2026-01-10T09:00:00Z"));
+  });
+
+  it("draws a route only where the host is not already on the network", () => {
+    const { links } = build({
+      hosts: [host("a")],
+      networks: [network("n", "10.0.0.0/24"), network("far", "10.9.0.0/24")],
+      interfaces: [iface("i", "a", "n", "10.0.0.5")],
+      routes: [route("r1", "a", "n", "10.0.0.0/24"), route("r2", "a", "far", "10.9.0.0/24"), route("r3", "a", null, "0.0.0.0/0")],
     });
-    expect(nodes[2].evidenceSource).toBeNull();
+    expect(links.map((l) => [l.id, l.kind])).toEqual([["interface:i", "membership"], ["route:r2", "route"]]);
   });
 
   it("skips links whose endpoints have not loaded", () => {

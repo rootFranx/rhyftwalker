@@ -1,6 +1,7 @@
 import type { OperationEvent, Tunnel } from "../../api/types";
 import { hostName, networkName, tunnelEnds, words } from "../../graph/names";
 import type { EntityRef } from "../../graph/model";
+import { outcome } from "../discovery/outcome";
 import type { Infrastructure } from "../../state/workspace";
 
 export interface EventDescription {
@@ -23,6 +24,19 @@ export function describeEvent(event: OperationEvent, names: Names): EventDescrip
   const ends = (item: Tunnel | undefined) => (item ? tunnelEnds(item, names.hostById) : "a tunnel");
   const changed = Object.keys((p.changes as object | undefined) ?? {}).map(words).join(", ");
   const at = (type: EntityRef["type"], id: string | null): EntityRef | null => (id ? { type, id } : null);
+
+  const recordType = str("entity_type");
+  const record = `${recordType ? words(recordType) : "record"} ${str("name") ?? ""}`.trim();
+  const Record = record.charAt(0).toUpperCase() + record.slice(1);
+  // A record that has since been rejected, merged or removed has nothing to link to.
+  const recordId = str("entity_id") ?? "";
+  const live =
+    names.hostById.has(recordId) || names.networkById.has(recordId) || names.tunnelById.has(recordId) ||
+    recordType === "interface" || recordType === "route";
+  const recordRef = live ? at(recordType as EntityRef["type"], recordId) : null;
+  const counts = (p.result ?? {}) as globalThis.Record<string, number>;
+  const what =
+    p.kind === "remote" ? `Scan of ${str("target")}` : p.kind === "local" ? "Interface collection on the backend machine" : "Import of a collected file";
 
   const result = (summary: string, subject: EntityRef | null, rejected = false) => ({
     summary,
@@ -68,6 +82,63 @@ export function describeEvent(event: OperationEvent, names: Names): EventDescrip
         `${ends(tunnelById(str("dependent_tunnel_id")))} now depends on ${ends(tunnelById(str("depends_on_tunnel_id")))}`,
         at("tunnel", str("dependent_tunnel_id")),
       );
+    case "record_discovered":
+      return result(`${Record} discovered by ${str("source_name")}`, recordRef);
+    case "record_changed":
+      return result(`${Record} changed by ${str("source_name")}: ${changed}`, recordRef);
+    case "record_missing":
+      return result(`${Record} is no longer seen by ${str("source_name")}`, recordRef);
+    case "record_seen_again":
+      return result(`${Record} seen again by ${str("source_name")}`, recordRef);
+    case "observation_conflict":
+      return result(
+        `${str("source_name")} reports a different ${words((str("field") ?? "value").replace(/_id$/, ""))} for ${record}. The record was not changed`,
+        recordRef,
+      );
+    case "record_accepted":
+      return result(`${Record} accepted`, recordRef);
+    case "record_rejected":
+      return result(`${Record} rejected`, null);
+    case "conflict_settled":
+      return result(
+        `${Record}: ${str("kept")} ${words((str("field") ?? "value").replace(/_id$/, ""))} kept`,
+        recordRef,
+      );
+    case "records_merged":
+      return result(`${str("merged_name")} merged into ${record}`, recordRef);
+    case "scope_added":
+      return result(`${str("cidr")} authorised for scanning`, at("network", network ? network.id : null));
+    case "scope_updated":
+      return result(
+        `Authorised range ${str("cidr")} ${p.enabled === false ? "changed, switched off" : "changed"}`,
+        at("network", network ? network.id : null),
+      );
+    case "scope_removed":
+      return result(`${str("cidr")} is no longer authorised for scanning`, null);
+    case "discovery_started":
+      return result(`${what} started`, null);
+    case "discovery_stop_requested":
+      return result(`${what}: stop requested`, null);
+    case "discovery_completed":
+    case "discovery_stopped": {
+      const verb = event.event_type === "discovery_stopped" ? "stopped" : "finished";
+      const answered = p.kind === "remote" && counts.answered !== undefined ? `${counts.answered} answered, ` : "";
+      return result(`${what} ${verb}: ${answered}${outcome(counts)}`, null);
+    }
+    case "discovery_failed":
+      return result(`${what} failed: ${str("error")}`, null);
+    case "integration_added":
+      return result(`Connection to ${str("name")} added`, null);
+    case "integration_updated":
+      return result(`Connection to ${str("name")} changed`, null);
+    case "integration_removed":
+      return result(`Connection to ${str("name")} removed`, null);
+    case "integration_online":
+      return result(`${str("name")} is answering`, null);
+    case "integration_failed":
+      return result(`${str("name")} did not answer: ${str("error")}`, null);
+    case "integration_offline":
+      return result(`${str("name")} is offline. Its tunnels are now unknown`, null);
     default:
       return result(words(event.event_type), null);
   }

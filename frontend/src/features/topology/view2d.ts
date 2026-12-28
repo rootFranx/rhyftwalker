@@ -11,6 +11,9 @@ const ROLE_SHAPE: Record<HostRole, CanvasNode["shape"]> = {
   unknown: "ellipse",
 };
 
+/** Blood at low strength over black. */
+const NETWORK_FILL = "#26040A";
+
 export const STATE_LINE: Record<TunnelState, CanvasEdge["line"]> = {
   connected: "solid",
   reachable: "solid",
@@ -40,6 +43,8 @@ export function toCanvas2D(
         color: node.kind === "network" ? INFERNO.blood : INFERNO.ivory,
         shape: shapeOf(node),
         size: { width: side, height: side },
+        fill: node.discovered || node.stale ? INFERNO.surface : node.kind === "network" ? NETWORK_FILL : INFERNO.ivory,
+        broken: node.stale,
         double: node.kind === "network" && node.inScope,
       };
     }),
@@ -51,8 +56,8 @@ export function toCanvas2D(
       label: link.label,
       tone: toneOf(link, selection, emphasis),
       color: link.state ? STATE_COLOR[link.state] : INFERNO.blood,
-      line: link.state ? STATE_LINE[link.state] : "solid",
-      directed: link.kind === "tunnel",
+      line: link.state ? STATE_LINE[link.state] : link.kind === "route" ? "dotted" : "solid",
+      directed: link.kind !== "membership",
     })),
   };
 }

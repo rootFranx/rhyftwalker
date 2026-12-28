@@ -5,6 +5,8 @@ from typing import Annotated, Optional
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
+from app.schemas.provenance import ProvenanceRead
+
 
 def _canonical_cidr(value: str) -> str:
     # strict: 10.0.0.5/24 is a host address, not a network. Saying so beats
@@ -37,7 +39,7 @@ class NetworkUpdate(BaseModel):
     is_target_scope: bool = False
 
 
-class NetworkRead(BaseModel):
+class NetworkRead(ProvenanceRead):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
@@ -63,7 +65,7 @@ class NetworkInterfaceUpdate(BaseModel):
     interface_name: Optional[str] = Field(default=None, max_length=100)
 
 
-class NetworkInterfaceRead(BaseModel):
+class NetworkInterfaceRead(ProvenanceRead):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
@@ -71,5 +73,6 @@ class NetworkInterfaceRead(BaseModel):
     network_id: Optional[uuid.UUID]
     ip_address: str
     interface_name: Optional[str]
+    mac_address: Optional[str]
     created_at: datetime
     updated_at: datetime

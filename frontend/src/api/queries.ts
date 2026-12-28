@@ -3,24 +3,32 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type QueryClient,
 } from "@tanstack/react-query";
 import { request } from "./client";
 import type {
   Dependency,
   DependencyImpact,
+  DiscoveryJob,
+  DiscoveryScope,
   Host,
+  Integration,
   Network,
   NetworkInterface,
+  Observation,
   Operation,
   OperationEvent,
   Reachability,
   RouteAlternatives,
+  RoutingEntry,
   SinglePointsOfFailure,
   Tunnel,
 } from "./types";
 
 /** No push channel exists yet, so recorded state is re-read on an interval. */
 const POLL_MS = 15_000;
+/** While a scan runs, its progress is what the operator is watching. */
+const JOB_POLL_MS = 1_500;
 export const EVENT_PAGE_SIZE = 100;
 
 export function useOperations() {
@@ -46,6 +54,61 @@ export const useInterfaces = (op: string) =>
   useOperationList<NetworkInterface>(op, "network-interfaces");
 export const useTunnels = (op: string) => useOperationList<Tunnel>(op, "tunnels");
 export const useDependencies = (op: string) => useOperationList<Dependency>(op, "dependencies");
+
+export const useRoutingEntries = (op: string) => useOperationList<RoutingEntry>(op, "routing-entries");
+export const useIntegrations = (op: string) => useOperationList<Integration>(op, "integrations");
+export const useScopes = (op: string) => useOperationList<DiscoveryScope>(op, "discovery/scopes");
+/** Every source's account of every record. Only read where it is shown. */
+export const useObservations = (op: string) => useOperationList<Observation>(op, "observations");
+
+/** What has been said about one record, by whom. */
+export function useObservationsOf(operationId: string, recordId: string) {
+  return useQuery({
+    queryKey: ["op", operationId, "observations", recordId],
+    queryFn: ({ signal }) =>
+      request<Observation[]>("/observations", {
+        params: { operation_id: operationId, entity_id: recordId },
+        signal,
+      }),
+    refetchInterval: POLL_MS,
+  });
+}
+
+export const isActive = (job: DiscoveryJob) => job.status === "queued" || job.status === "running";
+
+/** Reads faster while a job runs, and re-reads everything once it ends. */
+export function useJobs(operationId: string) {
+  const client = useQueryClient();
+  const queryKey = ["op", operationId, "discovery/jobs"];
+  return useQuery({
+    queryKey,
+    queryFn: async ({ signal }) => {
+      const before = client.getQueryData<DiscoveryJob[]>(queryKey);
+      const jobs = await request<DiscoveryJob[]>("/discovery/jobs", {
+        params: { operation_id: operationId },
+        signal,
+      });
+      const ended = before?.some((old) => isActive(old) && !jobs.some((job) => job.id === old.id && isActive(job)));
+      if (ended) invalidateRecords(client, operationId);
+      return jobs;
+    },
+    refetchInterval: (query) => (query.state.data?.some(isActive) ? JOB_POLL_MS : POLL_MS),
+  });
+}
+
+function invalidateRecords(client: QueryClient, operationId: string) {
+  void client.invalidateQueries({
+    queryKey: ["op", operationId],
+    predicate: (query) => query.queryKey[2] !== "discovery/jobs",
+  });
+}
+
+export function useIntegrationFiles() {
+  return useQuery({
+    queryKey: ["integration-files"],
+    queryFn: ({ signal }) => request<string[]>("/integrations/files", { signal }),
+  });
+}
 
 export function useEvents(operationId: string) {
   return useInfiniteQuery({
@@ -141,9 +204,9 @@ export function useCreateOperation() {
 }
 
 export interface WriteRequest {
-  method: "POST" | "PATCH";
+  method: "POST" | "PATCH" | "DELETE";
   path: string;
-  body: unknown;
+  body?: unknown;
 }
 
 /** Any write can change derived intelligence, so the whole operation is re-read. */

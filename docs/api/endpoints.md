@@ -1,10 +1,10 @@
 # RHYFTWALKER API Reference
 
-Current state as of Phase 4. All endpoints are under `/api/v1`.
+Current state as of Phase 5. All endpoints are under `/api/v1`.
 This is a living reference to the whole current API surface, not a
 per-phase log -- see `docs/development/PHASE_1_LOG.md`,
-`PHASE_2_LOG.md`, `PHASE_3_LOG.md` and `PHASE_4_LOG.md` for what was delivered when and
-why.
+`PHASE_2_LOG.md`, `PHASE_3_LOG.md`, `PHASE_4_LOG.md` and
+`PHASE_5_LOG.md` for what was delivered when and why.
 
 Every `uuid.UUID`-typed parameter below is validated by FastAPI/Pydantic
 before any handler code runs: a malformed UUID anywhere -- path or
@@ -18,7 +18,13 @@ These rules also hold everywhere, and are not repeated:
 - `PATCH` changes only the fields sent. A field it does not list is `422`,
   not ignored.
 - Lists are ordered oldest first, and updating a record does not move it.
-- There is no `DELETE` on anything.
+- Only discovery scopes and integrations have a `DELETE`. Records are
+  rejected or merged instead.
+- Hosts, networks, interfaces, tunnels and routing entries all carry
+  `evidence_source`, `review_status` (`discovered`, `confirmed` or
+  `rejected`), `confirmed_fields` (set by an operator, never overwritten by
+  a source), `last_observed_at` and `is_stale`. Lists leave out rejected
+  records; hosts, networks and tunnels accept `include_rejected=true`.
 
 ## Health
 
@@ -87,7 +93,7 @@ No parameters, no auth. (Phase 1)
 - `GET /tunnels?operation_id=<uuid>` -> list of `TunnelRead`.
 - `GET /tunnels/{tunnel_id}` -> `TunnelRead`. It includes
   `state_updated_at` (when the state was last reported; null if never) and
-  `last_verified_at` (always null today: nothing probes tunnels yet).
+  `last_verified_at` (when a connected tool last confirmed the state).
 - `PATCH /tunnels/{tunnel_id}` -- `target_host_id`, `listener_port`,
   `listener_protocol`, `evidence_source`. Not `state`: that only changes
   through a report, below. (Phase 4)
@@ -103,11 +109,10 @@ No parameters, no auth. (Phase 1)
   the tunnel's `state` in the response reflects what it already was,
   unchanged. The stale report is still recorded in the Event log (see
   `GET /events`) with that same outcome in its payload -- never
-silently dropped. `404` if `tunnel_id` doesn't exist.
+  silently dropped. `404` if `tunnel_id` doesn't exist.
 
   `occurred_at` must carry a UTC offset and be no more than five minutes
   in the future, otherwise `422`. (Phase 4)
- if `tunnel_id` doesn't exist.
 
 (Phase 2; the deterministic-staleness rule was an explicit design
 decision approved before Phase 2 implementation began)
@@ -202,6 +207,50 @@ endpoints, Phase 3)
   `before_id`. (Phase 4)
 
 (Phase 2)
+
+## Provenance (Phase 5)
+
+- `GET /observations?operation_id=<uuid>&entity_id=<uuid, optional>` -- what
+  each source last said about each record: `source_kind`, `source_name`,
+  `data.fields`, `data.details`, `conflicts`, `first_observed_at`,
+  `last_observed_at`, `missing_since`.
+- `POST /observations/{id}/settle` -- `{"field": str, "use":
+  "reported"|"recorded"}`. Settles one conflict; either way the field becomes
+  confirmed.
+- `POST /review` -- `{"operation_id": uuid, "action": "accept"|"reject",
+  "items": [{"type": "host"|"network"|"interface"|"tunnel"|"route", "id":
+  uuid}]}`. Accepting a rejected record restores it.
+- `POST /hosts/{id}/merge`, `POST /networks/{id}/merge` -- `{"duplicate_id":
+  uuid}`. The duplicate's attachments and evidence move over and it is
+  removed. Networks must have the same range.
+- `GET /routing-entries?operation_id=<uuid>` -- hosts' routing tables.
+
+## Discovery (Phase 5)
+
+- `GET|POST /discovery/scopes`, `PATCH|DELETE /discovery/scopes/{id}` -- the
+  ranges a scan may contact. Create with `cidr` (at most 4,096 addresses),
+  `exclusions`, `network_id` or `label`, and `authorised: true`, which is
+  required. Loopback, link-local and multicast ranges are refused.
+- `POST /discovery/jobs` -- `202`. `{"kind": "local", "operation_id", "host_id"?}`
+  reads the backend machine's own interfaces. `{"kind": "remote",
+  "operation_id", "scope_id", "options"?: {"ports" (at most 32),
+  "timeout_seconds" (0.1-10), "concurrency" (1-128), "connections_per_second"
+  (1-500), "resolve_names"}}` scans a scope. One job at a time per operation;
+  a second is `409`.
+- `GET /discovery/jobs?operation_id=<uuid>`, `GET /discovery/jobs/{id}`,
+  `POST /discovery/jobs/{id}/stop`.
+- `GET /discovery/collector` -- the standalone interface collector.
+- `POST /discovery/imports` -- `{"operation_id", "host_id"?, "report"}` with
+  the collector's output.
+
+## Integrations (Phase 5)
+
+- `GET|POST /integrations`, `PATCH|DELETE /integrations/{id}`,
+  `POST /integrations/{id}/check` (reads the tool now).
+- `GET /integrations/files` -- names of the files a connection can use.
+- Ligolo-ng `config`: `url`, `username`, `password_file`, `verify_tls`.
+  Chisel `config`: `url`, `log_file`, `verify_tls`. A password itself is
+  never accepted. See `docs/integrations.md`.
 
 ## Not yet implemented
 

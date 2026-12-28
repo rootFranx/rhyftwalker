@@ -10,6 +10,9 @@ services:
       POSTGRES_USER: rhyftwalker_e2e
       POSTGRES_PASSWORD: rhyftwalker_e2e
       POSTGRES_DB: rhyftwalker_e2e
+    networks:
+      default:
+        ipv4_address: 10.213.77.10
     tmpfs:
       - /var/lib/postgresql/data
     healthcheck:
@@ -24,6 +27,12 @@ services:
     command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
     environment:
       RHYFTWALKER_DATABASE_URL: postgresql+psycopg://rhyftwalker_e2e:rhyftwalker_e2e@postgres:5432/rhyftwalker_e2e
+      RHYFTWALKER_INTEGRATIONS_DIR: /integrations
+    volumes:
+      - ../../frontend/e2e/integrations:/integrations:ro
+    networks:
+      default:
+        ipv4_address: 10.213.77.11
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
       interval: 1s
@@ -36,6 +45,13 @@ services:
   frontend:
     build:
       context: ../../frontend
+
+  # Not Ligolo-ng: a script that answers like its API.
+  simulated-ligolo:
+    image: python:3.12-slim
+    command: python /simulated-ligolo.py
+    volumes:
+      - ../../frontend/e2e/simulated-ligolo.py:/simulated-ligolo.py:ro
 
   playwright:
     build:
@@ -54,3 +70,14 @@ services:
         condition: service_healthy
       frontend:
         condition: service_started
+      simulated-ligolo:
+        condition: service_started
+
+# A known range, so the suite can run a real scan against these containers and
+# nothing else.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.213.77.0/28
+          gateway: 10.213.77.1

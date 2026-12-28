@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { RecordRequest } from "../../state/recorder";
+import { HostMergeForm, IntegrationForm, NetworkMergeForm, ScopeEditForm, ScopeForm } from "./sourceForms";
 import {
   DependencyForm,
   HostForm,
@@ -20,6 +21,12 @@ const TITLES: Record<RecordRequest["form"], string> = {
   "tunnel-edit": "Edit tunnel",
   "tunnel-state": "Report tunnel state",
   dependency: "Record a dependency",
+  "host-merge": "Merge two hosts",
+  "network-merge": "Merge two networks",
+  scope: "Authorise a range",
+  "scope-edit": "Edit range",
+  integration: "Connect a tool",
+  "integration-edit": "Edit connection",
 };
 
 function Form({ request, onSaved }: { request: RecordRequest; onSaved: () => void }) {
@@ -44,6 +51,18 @@ function Form({ request, onSaved }: { request: RecordRequest; onSaved: () => voi
       return <TunnelStateForm id={request.id} onSaved={onSaved} />;
     case "dependency":
       return <DependencyForm dependentId={request.dependentId} onSaved={onSaved} />;
+    case "host-merge":
+      return <HostMergeForm id={request.id} onSaved={onSaved} />;
+    case "network-merge":
+      return <NetworkMergeForm id={request.id} onSaved={onSaved} />;
+    case "scope":
+      return <ScopeForm networkId={request.networkId} onSaved={onSaved} />;
+    case "scope-edit":
+      return <ScopeEditForm id={request.id} onSaved={onSaved} />;
+    case "integration":
+      return <IntegrationForm onSaved={onSaved} />;
+    case "integration-edit":
+      return <IntegrationForm id={request.id} onSaved={onSaved} />;
   }
 }
 

@@ -1,11 +1,12 @@
 import { useMemo, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { useEvents, useReachability, useSinglePointsOfFailure } from "../../api/queries";
+import { isActive, useEvents, useJobs, useReachability, useSinglePointsOfFailure } from "../../api/queries";
 import type { TunnelState } from "../../api/types";
 import { Empty, ErrorNote, StateGlyph, StateMark, Time } from "../../components/common";
 import { HostPicker } from "../../components/form";
 import { hostName, tunnelEnds, tunnelKind } from "../../graph/names";
 import { STATE_COLOR } from "../../render/palette";
+import { IntegrationMark } from "../discovery/ToolsPanel";
 import { useRecorder } from "../../state/recorder";
 import { useViewParams, useWorkspace, useWorkspacePath } from "../../state/workspace";
 import { describeEvent } from "../events/describe";
@@ -46,9 +47,18 @@ function StateBand() {
 }
 
 function Attention() {
-  const { tunnels, hosts, hostById } = useWorkspace();
+  const { tunnels, hosts, hostById, integrations } = useWorkspace();
   const path = useWorkspacePath();
   const items: { key: string; to: string; mark: ReactNode; title: string; reason: ReactNode }[] = [];
+  for (const item of integrations.filter((i) => i.last_error)) {
+    items.push({
+      key: item.id,
+      to: path("discovery", { tab: "tools" }),
+      mark: <span className="block size-3 bg-crimson" aria-hidden="true" />,
+      title: `${item.name} is not answering`,
+      reason: item.last_error,
+    });
+  }
   for (const state of ["disconnected", "unknown"] as const) {
     for (const tunnel of tunnels.filter((t) => t.state === state)) {
       items.push({
@@ -196,6 +206,75 @@ function Vantage() {
   );
 }
 
+/** Where the records come from, and what still needs a decision. */
+function Sources() {
+  const { operation, hosts, networks, tunnels, integrations } = useWorkspace();
+  const path = useWorkspacePath();
+  const jobs = useJobs(operation.id);
+  const records = [...hosts, ...networks, ...tunnels];
+  const waiting = records.filter((record) => record.review_status === "discovered").length;
+  const stale = records.filter((record) => record.is_stale).length;
+  const running = jobs.data?.find(isActive);
+  const last = jobs.data?.find((job) => !isActive(job));
+  return (
+    <section aria-labelledby="sources-heading" className="lg:col-span-2">
+      <h2 id="sources-heading" className="heading mb-3">
+        Discovery
+      </h2>
+      <dl className="grid gap-x-12 gap-y-5 sm:grid-cols-3">
+        <div>
+          <dt className="muted">Records</dt>
+          <dd className="mt-1 space-y-1">
+            <p>
+              {waiting > 0 ? (
+                <Link className="link" to={path("discovery")}>
+                  {waiting} waiting for review
+                </Link>
+              ) : (
+                "None waiting for review"
+              )}
+            </p>
+            <p>{stale > 0 ? `${stale} stale, not seen by any source lately` : "None stale"}</p>
+          </dd>
+        </div>
+        <div>
+          <dt className="muted">Scans and collections</dt>
+          <dd className="mt-1">
+            {running ? (
+              <Link className="link" to={path("discovery", { tab: running.kind === "remote" ? "scan" : "interfaces" })}>
+                Running, {running.completed} of {running.total} addresses
+              </Link>
+            ) : last ? (
+              <>
+                Last one {last.status} <Time value={last.finished_at ?? last.created_at} age />
+              </>
+            ) : (
+              <Link className="link" to={path("discovery", { tab: "scan" })}>
+                None run yet
+              </Link>
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt className="muted">Tunnel tools</dt>
+          <dd className="mt-1 space-y-1">
+            {integrations.length === 0 && (
+              <Link className="link" to={path("discovery", { tab: "tools" })}>
+                None connected
+              </Link>
+            )}
+            {integrations.map((item) => (
+              <p key={item.id} className="flex flex-wrap gap-x-3">
+                {item.name} <IntegrationMark status={item.status} />
+              </p>
+            ))}
+          </dd>
+        </div>
+      </dl>
+    </section>
+  );
+}
+
 function RecentEvents() {
   const workspace = useWorkspace();
   const path = useWorkspacePath();
@@ -224,6 +303,7 @@ function RecentEvents() {
 export default function OverviewPage() {
   const { hosts, networks, tunnels, dependencies } = useWorkspace();
   const open = useRecorder();
+  const path = useWorkspacePath();
   if (hosts.length === 0) {
     return (
       <div className="p-6 lg:p-10">
@@ -236,9 +316,9 @@ export default function OverviewPage() {
             <button type="button" className="btn btn-primary" onClick={() => open({ form: "host" })}>
               Record a host
             </button>
-            <button type="button" className="btn" onClick={() => open({ form: "network" })}>
-              Record a network
-            </button>
+            <Link className="btn" to={path("discovery", { tab: "interfaces" })}>
+              Collect from a machine
+            </Link>
           </div>
         </Empty>
       </div>
@@ -255,6 +335,7 @@ export default function OverviewPage() {
       </div>
       <Attention />
       <Vantage />
+      <Sources />
       <RecentEvents />
     </div>
   );

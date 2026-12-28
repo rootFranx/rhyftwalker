@@ -1,6 +1,6 @@
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
-import { createLab } from "./lab";
+import { createLab, integration, scope } from "./lab";
 
 export const API = "http://localhost:18080/api/v1";
 export let lab = createLab();
@@ -33,6 +33,15 @@ export const server = setupServer(
   http.get(`${API}/network-interfaces`, () => HttpResponse.json(lab.interfaces)),
   http.get(`${API}/tunnels`, () => HttpResponse.json(lab.tunnels)),
   http.get(`${API}/dependencies`, () => HttpResponse.json(lab.dependencies)),
+  http.get(`${API}/routing-entries`, () => HttpResponse.json(lab.routes)),
+  http.get(`${API}/integrations`, () => HttpResponse.json(lab.integrations)),
+  http.get(`${API}/integrations/files`, () => HttpResponse.json(lab.files)),
+  http.get(`${API}/discovery/scopes`, () => HttpResponse.json(lab.scopes)),
+  http.get(`${API}/discovery/jobs`, () => HttpResponse.json(lab.jobs)),
+  http.get(`${API}/observations`, ({ request }) => {
+    const id = new URL(request.url).searchParams.get("entity_id");
+    return HttpResponse.json(lab.observations.filter((item) => !id || item.entity_id === id));
+  }),
   http.get(`${API}/events`, () => HttpResponse.json(lab.events)),
   http.get(`${API}/dependencies/:id/impact`, ({ params }) =>
     HttpResponse.json({ tunnel_id: params.id, impacted_tunnel_ids: params.id === "t1" ? ["t3"] : [] }),
@@ -67,6 +76,35 @@ export const server = setupServer(
     const created = { ...lab.hosts[0], ...body, id: "new-host" };
     lab.hosts.push(created);
     return HttpResponse.json(created, { status: 201 });
+  }),
+  http.post(`${API}/review`, async ({ request }) => {
+    const { action, items } = (await record(request)) as { action: string; items: { id: string }[] };
+    const ids = new Set(items.map((item) => item.id));
+    for (const list of [lab.hosts, lab.networks, lab.interfaces, lab.tunnels, lab.routes]) {
+      for (const item of list) if (ids.has(item.id)) item.review_status = action === "accept" ? "confirmed" : "rejected";
+    }
+    return HttpResponse.json({ changed: items.length });
+  }),
+  http.post(`${API}/observations/:id/settle`, async ({ request }) => {
+    await record(request);
+    lab.observations = lab.observations.map((item) => ({ ...item, conflicts: {} }));
+    return HttpResponse.json({});
+  }),
+  http.post(`${API}/discovery/scopes`, async ({ request }) => {
+    const body = await record(request);
+    const created = { ...scope("s-new", String(body.cidr), "n1"), exclusions: body.exclusions as string[] };
+    lab.scopes.push(created);
+    return HttpResponse.json(created, { status: 201 });
+  }),
+  http.post(`${API}/discovery/jobs/:id/stop`, ({ params }) => {
+    writes.push({ method: "POST", path: `/discovery/jobs/${params.id}/stop`, body: null });
+    lab.jobs = lab.jobs.map((item) => ({ ...item, stop_requested: true }));
+    return HttpResponse.json(lab.jobs[0], { status: 202 });
+  }),
+  http.post(`${API}/integrations`, async ({ request }) => {
+    await record(request);
+    lab.integrations.push(integration("g1", "pending"));
+    return HttpResponse.json(lab.integrations[0], { status: 201 });
   }),
   http.patch(`${API}/tunnels/:id/state`, async ({ request, params }) => {
     await record(request);

@@ -17,6 +17,7 @@ from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin, enum_values_callable
+from app.models.provenance import ProvenanceMixin
 
 
 class TunnelType(str, enum.Enum):
@@ -40,7 +41,7 @@ class TunnelState(str, enum.Enum):
     DISCONNECTED = "disconnected"
 
 
-class Tunnel(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class Tunnel(UUIDPrimaryKeyMixin, TimestampMixin, ProvenanceMixin, Base):
     __tablename__ = "tunnels"
 
     operation_id: Mapped[uuid.UUID] = mapped_column(
@@ -68,11 +69,11 @@ class Tunnel(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # the basis for the deterministic staleness check in
     # app.services.tunnel_state_service (Section 17, decision 3).
     state_updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    # Populated once ConnectivityProbe / Module C exists (Phase 6).
+    # When a tool that manages this tunnel last confirmed its state directly.
+    # A person's report never sets this.
     last_verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     listener_port: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     listener_protocol: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
-    evidence_source: Mapped[str] = mapped_column(String(100), nullable=False, default="manual")
 
     operation: Mapped["Operation"] = relationship(back_populates="tunnels")
     source_host: Mapped["Host"] = relationship(foreign_keys=[source_host_id])

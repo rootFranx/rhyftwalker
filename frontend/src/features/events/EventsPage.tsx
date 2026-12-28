@@ -10,6 +10,13 @@ import { useViewParams, useWorkspace, useWorkspacePath } from "../../state/works
 import { describeEvent } from "./describe";
 
 const REJECTED = "rejected";
+/** Kinds an operator asks for by what they are about, not by type name. */
+const TOPICS: Record<string, { label: string; matches: (type: string) => boolean }> = {
+  discovery: { label: "discovery and scans", matches: (type) => /^(discovery|scope)_/.test(type) },
+  observations: { label: "what sources reported", matches: (type) => /^(record|records|observation|conflict)_/.test(type) },
+  states: { label: "tunnel states", matches: (type) => type === "tunnel_state_reported" },
+  tools: { label: "tunnel tools", matches: (type) => type.startsWith("integration_") },
+};
 
 function EventRow({ event }: { event: OperationEvent }) {
   const workspace = useWorkspace();
@@ -71,7 +78,9 @@ export default function EventsPage() {
   const all = events.data?.pages.flat() ?? [];
   const types = [...new Set(all.map((event) => event.event_type))].sort();
   const shown = all.filter((event) =>
-    type === REJECTED ? describeEvent(event, workspace).rejected : !type || event.event_type === type,
+    type === REJECTED
+      ? describeEvent(event, workspace).rejected
+      : !type || (TOPICS[type]?.matches(event.event_type) ?? event.event_type === type),
   );
   const days = new Map<string, OperationEvent[]>();
   for (const event of shown) {
@@ -93,11 +102,18 @@ export default function EventsPage() {
           <select className="field" value={type ?? ""} onChange={(e) => update({ type: e.target.value })}>
             <option value="">everything</option>
             <option value={REJECTED}>state reports not applied</option>
-            {types.map((item) => (
-              <option key={item} value={item}>
-                {words(item)}
+            {Object.entries(TOPICS).map(([id, topic]) => (
+              <option key={id} value={id}>
+                {topic.label}
               </option>
             ))}
+            <optgroup label="One kind">
+              {types.map((item) => (
+                <option key={item} value={item}>
+                  {words(item)}
+                </option>
+              ))}
+            </optgroup>
           </select>
         </label>
       </header>

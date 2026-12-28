@@ -36,7 +36,7 @@ export function Finder({ onSelect }: { onSelect: (ref: EntityRef) => void }) {
     : [];
 
   return (
-    <div className="w-64">
+    <div className="w-44 sm:w-64">
       <input
         type="search"
         aria-label="Find a host, network or tunnel"

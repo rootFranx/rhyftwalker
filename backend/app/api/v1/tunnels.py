@@ -5,9 +5,10 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from app.api.v1.validation import apply_changes, require_in_operation, require_operation
+from app.api.v1.validation import apply_changes, require_in_operation, require_operation, visible
 from app.core.db import get_db
 from app.events.bus import record_event
+from app.ingest.review import confirm_present_fields
 from app.models.event import EventSource
 from app.models.host import Host
 from app.repositories.tunnel import TunnelRepository
@@ -34,6 +35,7 @@ def create_tunnel(payload: TunnelCreate, db: Session = Depends(get_db)) -> Tunne
     _require_distinct_hosts(payload.source_host_id, payload.target_host_id)
     repo = TunnelRepository(db)
     tunnel = repo.create(**payload.model_dump())
+    confirm_present_fields(tunnel)
     record_event(
         db,
         operation_id=tunnel.operation_id,
@@ -45,9 +47,11 @@ def create_tunnel(payload: TunnelCreate, db: Session = Depends(get_db)) -> Tunne
 
 
 @router.get("", response_model=list[TunnelRead])
-def list_tunnels(operation_id: uuid.UUID, db: Session = Depends(get_db)) -> list[TunnelRead]:
-    repo = TunnelRepository(db)
-    return [TunnelRead.model_validate(t) for t in repo.list(operation_id=operation_id)]
+def list_tunnels(
+    operation_id: uuid.UUID, include_rejected: bool = False, db: Session = Depends(get_db)
+) -> list[TunnelRead]:
+    tunnels = visible(TunnelRepository(db).list(operation_id=operation_id), include_rejected)
+    return [TunnelRead.model_validate(t) for t in tunnels]
 
 
 @router.get("/{tunnel_id}", response_model=TunnelRead)

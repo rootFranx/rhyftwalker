@@ -5,6 +5,7 @@ All settings are sourced from environment variables (optionally via a
 a connection string -- see .env.example at the repository root.
 """
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -42,6 +43,10 @@ class Settings(BaseSettings):
     # Declared here as configuration surface from day one, even though the
     # service that enforces this limit is not implemented until a later phase.
     connectivity_probe_rate_limit_per_minute: int = Field(default=6)
+
+    # Holds the files integrations refer to by name: a Ligolo-ng password, a
+    # Chisel log. Mounted read-only in Docker.
+    integrations_dir: Path = Field(default=Path("integrations"))
 
 
 @lru_cache

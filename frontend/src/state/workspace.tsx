@@ -3,9 +3,11 @@ import { useSearchParams } from "react-router-dom";
 import type {
   Dependency,
   Host,
+  Integration,
   Network,
   NetworkInterface,
   Operation,
+  RoutingEntry,
   Tunnel,
 } from "../api/types";
 import { parseRef, refKey, type EntityRef, type InfrastructureGraph } from "../graph/model";
@@ -16,6 +18,8 @@ export interface Infrastructure {
   interfaces: NetworkInterface[];
   tunnels: Tunnel[];
   dependencies: Dependency[];
+  routes: RoutingEntry[];
+  integrations: Integration[];
   hostById: Map<string, Host>;
   networkById: Map<string, Network>;
   tunnelById: Map<string, Tunnel>;
@@ -29,7 +33,8 @@ export type WorkspaceName =
   | "tunnels"
   | "routes"
   | "dependencies"
-  | "events";
+  | "events"
+  | "discovery";
 
 export interface WorkspaceValue extends Infrastructure {
   operation: Operation;

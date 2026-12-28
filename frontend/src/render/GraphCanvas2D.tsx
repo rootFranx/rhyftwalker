@@ -14,6 +14,10 @@ export interface CanvasNode {
   color: string;
   shape: "diamond" | "hexagon" | "rectangle" | "ellipse" | "triangle" | "round-rectangle";
   size: { width: number; height: number };
+  /** Solid for an accepted record, empty for one nobody has vouched for. */
+  fill?: string;
+  /** Broken outline: no source sees it any longer. */
+  broken?: boolean;
   /** Draws a second ring: a network inside the authorised scope. */
   double?: boolean;
   /** Puts the label inside the shape instead of beneath it. */
@@ -49,7 +53,7 @@ const STYLE: StylesheetJson = [
       shape: "data(shape)" as never,
       width: "data(width)",
       height: "data(height)",
-      "background-color": INFERNO.surface,
+      "background-color": "data(fill)",
       "border-width": 2,
       "border-color": "data(color)",
       color: INFERNO.ivory,
@@ -65,6 +69,7 @@ const STYLE: StylesheetJson = [
   },
   { selector: "node[?boxed]", style: { "text-valign": "center", "text-margin-y": 0, "text-outline-width": 0 } },
   { selector: "node[?double]", style: { "border-style": "double", "border-width": 6 } },
+  { selector: "node[?broken]", style: { "border-style": "dashed", "border-width": 2 } },
   {
     selector: "edge",
     style: {
@@ -95,7 +100,7 @@ function definitions(nodes: CanvasNode[], edges: CanvasEdge[]): ElementDefinitio
   return [
     ...nodes.map(({ position, size, color, ...node }): ElementDefinition => ({
       group: "nodes",
-      data: { ...node, ...size, color: TONE_COLOR[node.tone] ?? color },
+      data: { fill: INFERNO.surface, ...node, ...size, color: TONE_COLOR[node.tone] ?? color },
       position: position && { ...position },
     })),
     ...edges.map(({ color, ...edge }): ElementDefinition => ({

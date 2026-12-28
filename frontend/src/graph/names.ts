@@ -1,14 +1,18 @@
-import type { Host, Network, Tunnel } from "../api/types";
+import type { Host, Network, RoutingEntry, Tunnel } from "../api/types";
 
 export const shortId = (id: string): string => id.slice(0, 8);
 
 export const hostName = (host: Host | undefined): string =>
-  host ? (host.hostname ?? `unnamed ${shortId(host.id)}`) : "unknown host";
+  host ? (host.hostname ?? host.observed_name ?? `unnamed ${shortId(host.id)}`) : "unknown host";
 
 export const networkName = (network: Network): string =>
   network.label ? `${network.label} (${network.cidr})` : network.cidr;
 
 export const words = (value: string): string => value.replaceAll("_", " ");
+
+/** "10.5.0.0/24 via 10.0.0.1 (eth0)" */
+export const routeVia = (route: RoutingEntry): string =>
+  route.destination + (route.gateway ? ` via ${route.gateway}` : "") + (route.interface_name ? ` (${route.interface_name})` : "");
 
 /** What kind of tunnel it is: "chisel socks :1080/tcp". */
 export function tunnelKind(tunnel: Tunnel): string {

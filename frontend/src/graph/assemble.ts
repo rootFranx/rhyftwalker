@@ -1,6 +1,11 @@
-import type { Dependency, Host, Network, NetworkInterface, Tunnel } from "../api/types";
+import type { Dependency, Host, Network, NetworkInterface, Provenance, RoutingEntry, Tunnel } from "../api/types";
 import type { DependencyGraph, GraphLink, GraphNode, InfrastructureGraph } from "./model";
-import { hostName, networkName, tunnelEnds, tunnelKind } from "./names";
+import { hostName, networkName, routeVia, tunnelEnds, tunnelKind } from "./names";
+
+const trustOf = (record: Provenance) => ({
+  discovered: record.review_status === "discovered",
+  stale: record.is_stale,
+});
 
 type UnbundledLink = Omit<GraphLink, "parallel">;
 
@@ -29,6 +34,7 @@ export function assembleInfrastructure(input: {
   networks: Network[];
   interfaces: NetworkInterface[];
   tunnels: Tunnel[];
+  routes: RoutingEntry[];
 }): InfrastructureGraph {
   const nodes: GraphNode[] = [];
   const links: UnbundledLink[] = [];
@@ -40,9 +46,7 @@ export function assembleInfrastructure(input: {
       ref: { type: "host", id: host.id },
       label: hostName(host),
       role: host.primary_role,
-      evidenceSource: host.evidence_source,
-      createdAt: host.created_at,
-      updatedAt: host.updated_at,
+      ...trustOf(host),
     });
   }
   for (const network of input.networks) {
@@ -52,13 +56,11 @@ export function assembleInfrastructure(input: {
       ref: { type: "network", id: network.id },
       label: networkName(network),
       inScope: network.is_target_scope,
-      evidenceSource: null,
-      createdAt: network.created_at,
-      updatedAt: network.updated_at,
+      ...trustOf(network),
     });
   }
 
-  // The five lists are fetched separately, so one can briefly mention a record
+  // The lists are fetched separately, so one can briefly mention a record
   // another has not loaded yet. Such a link waits for the next refresh.
   const known = new Set(nodes.map((node) => node.id));
 
@@ -73,9 +75,7 @@ export function assembleInfrastructure(input: {
       source,
       target,
       label: item.interface_name ? `${item.ip_address} (${item.interface_name})` : item.ip_address,
-      evidenceSource: null,
-      createdAt: item.created_at,
-      updatedAt: item.updated_at,
+      ...trustOf(item),
     });
   }
 
@@ -85,9 +85,7 @@ export function assembleInfrastructure(input: {
     if (!known.has(source)) continue;
     const common = {
       ref: { type: "tunnel" as const, id: tunnel.id },
-      evidenceSource: tunnel.evidence_source,
-      createdAt: tunnel.created_at,
-      updatedAt: tunnel.updated_at,
+      ...trustOf(tunnel),
     };
     if (!tunnel.target_host_id) {
       target = `listener:${tunnel.id}`;
@@ -104,8 +102,24 @@ export function assembleInfrastructure(input: {
       target,
       label: tunnelKind(tunnel),
       state: tunnel.state,
-      stateUpdatedAt: tunnel.state_updated_at,
-      lastVerifiedAt: tunnel.last_verified_at,
+    });
+  }
+
+  // A route to a network the host is already on says nothing the drawing does not.
+  const joined = new Set(links.map((link) => `${link.source}|${link.target}`));
+  for (const route of input.routes) {
+    const source = `host:${route.host_id}`;
+    const target = `network:${route.network_id}`;
+    if (!route.network_id || !known.has(source) || !known.has(target)) continue;
+    if (joined.has(`${source}|${target}`)) continue;
+    links.push({
+      id: `route:${route.id}`,
+      kind: "route",
+      ref: { type: "route", id: route.id },
+      source,
+      target,
+      label: routeVia(route),
+      ...trustOf(route),
     });
   }
 
