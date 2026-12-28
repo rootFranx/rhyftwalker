@@ -1,16 +1,24 @@
 # RHYFTWALKER API Reference
 
-Current state as of Phase 3 (Stage 3.3, locally verified: 55 tests
-passed, 1 non-blocking warning). All endpoints are under `/api/v1`.
+Current state as of Phase 4. All endpoints are under `/api/v1`.
 This is a living reference to the whole current API surface, not a
 per-phase log -- see `docs/development/PHASE_1_LOG.md`,
-`PHASE_2_LOG.md` and `PHASE_3_LOG.md` for what was delivered when and
+`PHASE_2_LOG.md`, `PHASE_3_LOG.md` and `PHASE_4_LOG.md` for what was delivered when and
 why.
 
 Every `uuid.UUID`-typed parameter below is validated by FastAPI/Pydantic
 before any handler code runs: a malformed UUID anywhere -- path or
 query -- returns `422 Unprocessable Entity` automatically. That is not
 repeated under every endpoint below.
+
+These rules also hold everywhere, and are not repeated:
+
+- A referenced record that does not exist is `404`. One that belongs to a
+  different operation is `422`.
+- `PATCH` changes only the fields sent. A field it does not list is `422`,
+  not ignored.
+- Lists are ordered oldest first, and updating a record does not move it.
+- There is no `DELETE` on anything.
 
 ## Health
 
@@ -36,8 +44,36 @@ No parameters, no auth. (Phase 1)
 - `GET /hosts?operation_id=<uuid>` -> list of `HostRead` for that
   operation.
 - `GET /hosts/{host_id}` -> `HostRead`, or `404` if not found.
+- `PATCH /hosts/{host_id}` -- any of `hostname`, `primary_role`,
+  `evidence_source` -> `HostRead`. (Phase 4)
 
 (Phase 2)
+
+## Networks
+
+- `POST /networks` -- body `{"operation_id": uuid, "cidr": str, "label"?:
+  str, "is_target_scope"?: bool}` -> `201` `NetworkRead`. `cidr` must be a
+  network address: `10.0.0.5/24` is `422`. The same range can be recorded
+  more than once, because separate sites often reuse one; each stays its
+  own network.
+- `GET /networks?operation_id=<uuid>` -> list of `NetworkRead`.
+- `GET /networks/{network_id}` -> `NetworkRead`.
+- `PATCH /networks/{network_id}` -- `label`, `is_target_scope`. The range
+  is fixed, since recorded addresses were checked against it.
+
+(Phase 4)
+
+## Network interfaces
+
+- `POST /network-interfaces` -- body `{"host_id": uuid, "ip_address": str,
+  "network_id"?: uuid, "interface_name"?: str}` -> `201`
+  `NetworkInterfaceRead`. The address must be inside the network, if given.
+- `GET /network-interfaces?operation_id=<uuid>` -> list of
+  `NetworkInterfaceRead`.
+- `PATCH /network-interfaces/{interface_id}` -- `network_id`,
+  `interface_name`.
+
+(Phase 4)
 
 ## Tunnels
 
@@ -49,6 +85,12 @@ No parameters, no auth. (Phase 1)
   `TunnelRead`. `state` always starts `"unknown"` -- it is never set at
   creation, only by the state-report endpoint below.
 - `GET /tunnels?operation_id=<uuid>` -> list of `TunnelRead`.
+- `GET /tunnels/{tunnel_id}` -> `TunnelRead`. It includes
+  `state_updated_at` (when the state was last reported; null if never) and
+  `last_verified_at` (always null today: nothing probes tunnels yet).
+- `PATCH /tunnels/{tunnel_id}` -- `target_host_id`, `listener_port`,
+  `listener_protocol`, `evidence_source`. Not `state`: that only changes
+  through a report, below. (Phase 4)
 - `PATCH /tunnels/{tunnel_id}/state` -- body `{"state":
   "connected"|"reachable"|"unknown"|"disconnected", "source"?:
   "adapter"|"user"|"system", "occurred_at"?: ISO-8601 datetime,
@@ -61,7 +103,11 @@ No parameters, no auth. (Phase 1)
   the tunnel's `state` in the response reflects what it already was,
   unchanged. The stale report is still recorded in the Event log (see
   `GET /events`) with that same outcome in its payload -- never
-  silently dropped. `404` if `tunnel_id` doesn't exist.
+silently dropped. `404` if `tunnel_id` doesn't exist.
+
+  `occurred_at` must carry a UTC offset and be no more than five minutes
+  in the future, otherwise `422`. (Phase 4)
+ if `tunnel_id` doesn't exist.
 
 (Phase 2; the deterministic-staleness rule was an explicit design
 decision approved before Phase 2 implementation began)
@@ -71,9 +117,13 @@ decision approved before Phase 2 implementation began)
 - `POST /dependencies` -- body `{"dependent_tunnel_id": uuid,
   "depends_on_tunnel_id": uuid, "dependency_type":
   "routing"|"process"|"host_availability"}` -> `201` `DependencyRead`.
+  A tunnel depending on itself is `422`; an exact repeat is `409`.
+- `GET /dependencies?operation_id=<uuid>` -> every `DependencyRead` in the
+  operation. (Phase 4)
 - `GET /dependencies/{tunnel_id}` -> list of `DependencyRead` where
-  `dependent_tunnel_id` matches -- **one hop only**. A tunnel with no
-  direct dependents and a tunnel that doesn't exist at all both return
+  `dependent_tunnel_id` matches -- **one hop only**, towards
+  what this tunnel needs (the opposite direction from `/impact` below). A
+  tunnel that depends on nothing and a tunnel that doesn't exist at all both return
   `[]` -- this endpoint has never distinguished the two, and Stage 3.3
   did not change that.
 - `GET /dependencies/{tunnel_id}/impact` -> `200`
@@ -146,6 +196,10 @@ endpoints, Phase 3)
   This is the append-only audit log every mutating action writes to --
   including rejected (stale) tunnel-state reports, which still appear
   here with `payload.applied == false`.
+
+  Newest means most recently logged, so a late report sits where it
+  arrived, not where it happened. For the next page, pass the last `id` as
+  `before_id`. (Phase 4)
 
 (Phase 2)
 

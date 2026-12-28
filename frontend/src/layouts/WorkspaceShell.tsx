@@ -1,0 +1,177 @@
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, NavLink, Outlet, useLocation, useParams } from "react-router-dom";
+import {
+  useDependencies,
+  useHosts,
+  useInterfaces,
+  useNetworks,
+  useOperations,
+  useTunnels,
+} from "../api/queries";
+import type { Operation } from "../api/types";
+import { ErrorNote, Loading, Time } from "../components/common";
+import { RecordDrawer } from "../features/record/RecordDrawer";
+import { assembleInfrastructure } from "../graph/assemble";
+import { RecorderContext, type RecordRequest } from "../state/recorder";
+import { WorkspaceContext, type WorkspaceValue } from "../state/workspace";
+
+const WORKSPACES = [
+  ["overview", "Overview"],
+  ["topology", "Topology"],
+  ["hosts", "Hosts"],
+  ["tunnels", "Tunnels"],
+  ["routes", "Route Intelligence"],
+  ["dependencies", "Dependencies"],
+  ["events", "Events"],
+] as const;
+
+const RECORDABLE = [
+  ["host", "Host"],
+  ["network", "Network"],
+  ["interface", "Interface"],
+  ["tunnel", "Tunnel"],
+  ["dependency", "Dependency"],
+] as const;
+
+export function WorkspaceShell() {
+  const { operationId = "" } = useParams();
+  const operations = useOperations();
+  const operation = operations.data?.find((item) => item.id === operationId);
+
+  if (operation) return <LoadedShell key={operation.id} operation={operation} />;
+  return (
+    <main className="space-y-6 p-8">
+      {operations.isPending && <Loading what="operation" />}
+      {operations.error && <ErrorNote error={operations.error} retry={() => operations.refetch()} />}
+      {operations.data && <p>No operation with this address exists.</p>}
+      <Link to="/" className="link">
+        All operations
+      </Link>
+    </main>
+  );
+}
+
+function RecordMenu({ onChoose }: { onChoose: (request: RecordRequest) => void }) {
+  const menu = useRef<HTMLDetailsElement>(null);
+  const close = () => menu.current?.removeAttribute("open");
+  return (
+    <details
+      ref={menu}
+      className="relative z-20"
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && close()}
+      onKeyDown={(e) => e.key === "Escape" && close()}
+    >
+      <summary className="btn btn-primary cursor-pointer list-none">Record</summary>
+      <div className="absolute right-0 mt-1 w-40 border border-blood bg-surface py-1">
+        {RECORDABLE.map(([form, label]) => (
+          <button
+            key={form}
+            type="button"
+            className="block w-full px-4 py-2 text-left hover:bg-blood"
+            onClick={() => {
+              close();
+              onChoose({ form });
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+function LoadedShell({ operation }: { operation: Operation }) {
+  const [recording, setRecording] = useState<RecordRequest | null>(null);
+  const openRecorder = useCallback((request: RecordRequest) => setRecording(request), []);
+
+  const hosts = useHosts(operation.id);
+  const networks = useNetworks(operation.id);
+  const interfaces = useInterfaces(operation.id);
+  const tunnels = useTunnels(operation.id);
+  const dependencies = useDependencies(operation.id);
+  const queries = [hosts, networks, interfaces, tunnels, dependencies];
+  const error = queries.find((query) => query.error)?.error;
+  const refresh = () => queries.forEach((query) => void query.refetch());
+  const readAt = Math.min(...queries.map((query) => query.dataUpdatedAt));
+
+  // On a narrow screen the tabs scroll sideways and the current one may be out of view.
+  const nav = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+  useEffect(() => {
+    nav.current?.querySelector("[aria-current=page]")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [pathname]);
+
+  // Unchanged responses keep their identity, so the graph is only rebuilt,
+  // and the canvas only disturbed, when something recorded actually changed.
+  const [h, n, i, t, d] = [hosts.data, networks.data, interfaces.data, tunnels.data, dependencies.data];
+  const value = useMemo<WorkspaceValue | null>(() => {
+    if (!h || !n || !i || !t || !d) return null;
+    return {
+      operation,
+      hosts: h,
+      networks: n,
+      interfaces: i,
+      tunnels: t,
+      dependencies: d,
+      hostById: new Map(h.map((item) => [item.id, item])),
+      networkById: new Map(n.map((item) => [item.id, item])),
+      tunnelById: new Map(t.map((item) => [item.id, item])),
+      graph: assembleInfrastructure({ hosts: h, networks: n, interfaces: i, tunnels: t }),
+    };
+  }, [operation, h, n, i, t, d]);
+
+  return (
+    <RecorderContext.Provider value={openRecorder}>
+      <div className="grid h-dvh grid-cols-1 grid-rows-[auto_auto_minmax(0,1fr)] md:grid-cols-[12rem_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)]">
+        <header className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-blood px-5 py-3 md:col-span-2">
+          <Link to="/" className="font-medium tracking-tight hover:text-gold" title="All operations">
+            RHYFTWALKER
+          </Link>
+          <h1 className="min-w-24 flex-1 truncate">{operation.name}</h1>
+          <div className="ml-auto flex items-center gap-4">
+            {error && value ? (
+              <span role="status" className="flex items-center gap-2 text-xs">
+                <span className="size-2 bg-crimson" aria-hidden="true" />
+                Not updating since <Time value={new Date(readAt).toISOString()} />
+                <button type="button" className="btn btn-quiet" onClick={refresh}>
+                  Try again
+                </button>
+              </span>
+            ) : null}
+            {value && <RecordMenu onChoose={setRecording} />}
+          </div>
+        </header>
+        <nav ref={nav} aria-label="Workspaces" className="flex overflow-x-auto border-b border-blood md:flex-col md:border-b-0 md:border-r md:py-3">
+          {WORKSPACES.map(([slug, label]) => (
+            <NavLink
+              key={slug}
+              to={`/operations/${operation.id}/${slug}`}
+              className={({ isActive }) =>
+                `whitespace-nowrap border-b-2 px-5 py-2.5 transition-colors md:border-b-0 md:border-l-2 ${
+                  isActive ? "border-ember text-ivory" : "border-transparent text-ivory/65 hover:text-gold"
+                }`
+              }
+            >
+              {label}
+            </NavLink>
+          ))}
+        </nav>
+        <main className="relative min-h-0 min-w-0 overflow-auto">
+          {value ? (
+            <WorkspaceContext.Provider value={value}>
+              <Suspense fallback={<div className="p-6"><Loading what="workspace" /></div>}>
+                <Outlet />
+              </Suspense>
+              {recording && <RecordDrawer request={recording} onClose={() => setRecording(null)} />}
+            </WorkspaceContext.Provider>
+          ) : (
+            <div className="p-6">
+              {error ? <ErrorNote error={error} retry={refresh} /> : <Loading what="infrastructure" />}
+            </div>
+          )}
+        </main>
+      </div>
+    </RecorderContext.Provider>
+  );
+}

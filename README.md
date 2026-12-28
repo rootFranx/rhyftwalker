@@ -4,31 +4,27 @@ Network pivoting intelligence & operations platform for authorized
 red-team engagements and isolated lab exercises. See
 `docs/architecture/architecture-review.md` for the Phase 0 architecture
 review, `docs/api/endpoints.md` for the full current API reference, and
-`docs/development/PHASE_1_LOG.md` / `PHASE_2_LOG.md` / `PHASE_3_LOG.md`
-for what each phase actually delivered (and what it could not verify in
+`docs/development/PHASE_1_LOG.md` through `PHASE_4_LOG.md` for what each phase actually delivered (and what it could not verify in
 its build environment).
 
 ## Status
 
-Phase 3 of 10 implemented (Stages 3.0-3.3), locally verified: **55
-tests passed, 1 non-blocking warning** (see
-`docs/development/PHASE_3_LOG.md`). What that means concretely:
+Phase 4 of 10 implemented. What that means concretely:
 
-- **Working:** the full data model, CRUD for operations/hosts/tunnels/
-  dependencies, the deterministic tunnel-state rule, shortest-path and
-  reachability analysis (Phase 2), plus alternative paths,
-  single-point-of-failure detection, and transitive dependency-impact
-  analysis (Phase 3) -- see `docs/api/endpoints.md` for every endpoint.
-- **Not yet implemented** -- not partially done, not stubbed, simply
-  absent: authentication/authorization on any endpoint; live Ligolo-ng
-  or Chisel adapters (Phase 5; only Manual/Simulated-style direct API
-  calls exist today); tunnel health monitoring or the WebSocket
-  endpoint (Phase 6); the Operation Time Machine (Phase 7); What-if
-  Simulation (Phase 8); any topology or route UI on the frontend (Phase
-  4) -- the frontend is still the Phase 2 placeholder shell plus an
-  unused API-client stub. The `Route`/`RouteStep` tables exist in the
-  schema but nothing persists to them; every route-intelligence
-  endpoint computes on demand.
+- **Working:** the full data model; recording and correcting operations,
+  hosts, networks, interfaces, tunnels and dependencies; the
+  deterministic tunnel-state rule; route, reachability,
+  single-point-of-failure and dependency-impact analysis; and a frontend
+  with seven workspaces over them: Overview, Topology (3D, with a 2D view
+  for browsers without WebGL), Hosts, Tunnels, Route Intelligence,
+  Dependencies and Events. See `docs/development/PHASE_4_LOG.md`.
+- **Not yet implemented** -- absent, not stubbed: authentication on any
+  endpoint; live Ligolo-ng or Chisel adapters (Phase 5); tunnel health
+  monitoring and WebSocket updates (Phase 6), so every tunnel state is
+  what somebody reported and the interface polls every 15 seconds; the
+  Operation Time Machine (Phase 7); What-if Simulation (Phase 8). Records
+  can be corrected but not deleted. The `Route`/`RouteStep` tables exist
+  but nothing persists to them.
 
 ## Quick start (Docker Compose)
 
@@ -40,6 +36,10 @@ docker compose -f infrastructure/docker/docker-compose.yml up --build
 - Backend health check: http://localhost:18080/api/v1/health
 - Backend interactive docs: http://localhost:18080/docs
 - Frontend: http://localhost:4173
+
+On a new database, apply the migration once before opening the frontend
+(step 2 below). Every port is published on 127.0.0.1 only, because the API
+has no authentication.
 
 **Note the backend port is 18080, not 8000** -- changed to work around
 a Windows host port-reservation conflict. Uvicorn still listens on 8000
@@ -60,8 +60,7 @@ docker compose -f infrastructure/docker/docker-compose.yml build
 docker compose -f infrastructure/docker/docker-compose.yml exec backend alembic upgrade head
 
 # 3. Run the test suite (unit + integration) against the separate
-#    postgres-test database -- expect 66 passed, 1 non-blocking warning
-#    (the 55 from Phase 3 plus 11 for the test-database guard)
+#    postgres-test database -- expect 84 passed, 1 non-blocking warning
 docker compose -f infrastructure/docker/docker-compose.yml up -d --wait postgres-test
 docker compose -f infrastructure/docker/docker-compose.yml exec backend pytest -v
 
@@ -103,6 +102,31 @@ before changing anything, if that variable is unset, if it names the same
 database as the development URL, or if its database name does not end in
 `_test`. There is no fallback; see `backend/tests/db_safety.py`.
 
+## Frontend checks
+
+With Node 22:
+
+```bash
+cd frontend
+npm ci
+npm run typecheck
+npm run lint
+npm test
+npm run build
+```
+
+The browser suite runs the production build in Chromium against a complete
+throwaway stack: its own Compose project, network and in-memory database,
+so it cannot reach development data.
+
+```bash
+docker compose -f infrastructure/docker/docker-compose.e2e.yml build
+docker compose -f infrastructure/docker/docker-compose.e2e.yml run --rm playwright
+docker compose -f infrastructure/docker/docker-compose.e2e.yml down
+```
+
+Screenshots of each workspace are left in `frontend/test-results/shots`.
+
 ## Local development without Docker
 
 Backend:
@@ -120,6 +144,6 @@ Frontend:
 ```bash
 cd frontend
 cp .env.example .env
-npm install
+npm ci
 npm run dev
 ```

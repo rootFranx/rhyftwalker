@@ -1,0 +1,80 @@
+import { http, HttpResponse } from "msw";
+import { setupServer } from "msw/node";
+import { createLab } from "./lab";
+
+export const API = "http://localhost:18080/api/v1";
+export let lab = createLab();
+/** Every write the interface sent, in order. */
+export let writes: { method: string; path: string; body: unknown }[] = [];
+
+export function resetLab() {
+  lab = createLab();
+  writes = [];
+}
+
+const hop = (tunnel_id: string, source_host_id: string, target_host_id: string) => ({
+  tunnel_id,
+  source_host_id,
+  target_host_id,
+  state: "connected",
+  cost: 1,
+});
+
+async function record(request: Request) {
+  const body: unknown = await request.json();
+  writes.push({ method: request.method, path: new URL(request.url).pathname.replace("/api/v1", ""), body });
+  return body as Record<string, unknown>;
+}
+
+export const server = setupServer(
+  http.get(`${API}/operations`, () => HttpResponse.json([lab.operation])),
+  http.get(`${API}/hosts`, () => HttpResponse.json(lab.hosts)),
+  http.get(`${API}/networks`, () => HttpResponse.json(lab.networks)),
+  http.get(`${API}/network-interfaces`, () => HttpResponse.json(lab.interfaces)),
+  http.get(`${API}/tunnels`, () => HttpResponse.json(lab.tunnels)),
+  http.get(`${API}/dependencies`, () => HttpResponse.json(lab.dependencies)),
+  http.get(`${API}/events`, () => HttpResponse.json(lab.events)),
+  http.get(`${API}/dependencies/:id/impact`, ({ params }) =>
+    HttpResponse.json({ tunnel_id: params.id, impacted_tunnel_ids: params.id === "t1" ? ["t3"] : [] }),
+  ),
+  http.get(`${API}/routes/reachable`, ({ request }) =>
+    HttpResponse.json({
+      source_host_id: new URL(request.url).searchParams.get("source_host_id"),
+      reachable_host_ids: ["operator", "pivot", "db"],
+    }),
+  ),
+  http.get(`${API}/routes/alternatives`, () =>
+    HttpResponse.json({
+      reachable: true,
+      detail: null,
+      alternatives: [
+        { nodes: ["operator", "pivot", "db"], hops: [hop("t1", "operator", "pivot"), hop("t3", "pivot", "db")], total_cost: 2 },
+      ],
+    }),
+  ),
+  http.get(`${API}/routes/single-points-of-failure`, () =>
+    HttpResponse.json({
+      source_host_id: "operator",
+      already_unreachable_destination_host_ids: [],
+      single_point_of_failure_hosts: [{ host_id: "pivot", affected_destination_host_ids: ["db"] }],
+      single_point_of_failure_tunnels: [
+        { tunnel_id: "t3", source_host_id: "pivot", target_host_id: "db", affected_destination_host_ids: ["db"] },
+      ],
+    }),
+  ),
+  http.post(`${API}/hosts`, async ({ request }) => {
+    const body = await record(request);
+    const created = { ...lab.hosts[0], ...body, id: "new-host" };
+    lab.hosts.push(created);
+    return HttpResponse.json(created, { status: 201 });
+  }),
+  http.patch(`${API}/tunnels/:id/state`, async ({ request, params }) => {
+    await record(request);
+    return HttpResponse.json({
+      applied: false,
+      reason: "stale_relative_to_current_state",
+      tunnel_id: params.id,
+      state: "connected",
+    });
+  }),
+);

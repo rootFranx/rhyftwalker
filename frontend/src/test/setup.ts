@@ -1,0 +1,26 @@
+import "@testing-library/jest-dom/vitest";
+import { cleanup } from "@testing-library/react";
+import { afterAll, afterEach, beforeAll, vi } from "vitest";
+import { resetLab, server } from "./server";
+
+// jsdom has no canvas, so the 2D renderer is replaced by one button per element.
+// Real rendering and hit-testing are covered by the Playwright suite.
+vi.mock("../render/GraphCanvas2D", () => import("./CanvasStub"));
+
+// jsdom implements <dialog> without its modal methods.
+HTMLDialogElement.prototype.showModal = function () {
+  this.open = true;
+};
+HTMLDialogElement.prototype.close = function () {
+  this.open = false;
+  this.dispatchEvent(new Event("close"));
+};
+HTMLCanvasElement.prototype.getContext = () => null;
+
+beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+afterEach(() => {
+  cleanup();
+  server.resetHandlers();
+  resetLab();
+});
+afterAll(() => server.close());
