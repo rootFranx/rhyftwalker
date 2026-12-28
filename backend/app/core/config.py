@@ -30,7 +30,12 @@ class Settings(BaseSettings):
     # with RHYFTWALKER_CORS_ORIGINS='["https://example.com"]' (JSON array)
     # if the frontend is ever served from somewhere else.
     cors_origins: list[str] = Field(
-        default_factory=lambda: ["http://localhost:4173", "http://localhost:5173"]
+        default_factory=lambda: [
+            "http://localhost:4173",
+            "http://127.0.0.1:4173",
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+        ]
     )
 
     # Scope / safety controls (Section 10 of the Phase 0 architecture review).

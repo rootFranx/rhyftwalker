@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
@@ -18,6 +19,7 @@ class DependencyRead(BaseModel):
     dependent_tunnel_id: uuid.UUID
     depends_on_tunnel_id: uuid.UUID
     dependency_type: DependencyType
+    created_at: datetime
 
 
 class DependencyImpactResponse(BaseModel):
