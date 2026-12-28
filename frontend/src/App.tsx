@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { lazy, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { ApiError } from "./api/client";
+import { AccessGate } from "./features/access/AccessGate";
 import { OperationsPage } from "./features/operations/OperationsPage";
 import { WorkspaceShell } from "./layouts/WorkspaceShell";
 
@@ -36,21 +37,23 @@ export default function App() {
   const [client] = useState(createClient);
   return (
     <QueryClientProvider client={client}>
-      <Routes>
-        <Route path="/" element={<OperationsPage />} />
-        <Route path="/operations/:operationId" element={<WorkspaceShell />}>
-          <Route index element={<Navigate to="overview" replace />} />
-          <Route path="overview" element={<OverviewPage />} />
-          <Route path="topology" element={<TopologyPage />} />
-          <Route path="hosts" element={<HostsPage />} />
-          <Route path="tunnels" element={<TunnelsPage />} />
-          <Route path="routes" element={<RoutesPage />} />
-          <Route path="dependencies" element={<DependenciesPage />} />
-          <Route path="events" element={<EventsPage />} />
-          <Route path="discovery" element={<DiscoveryPage />} />
-        </Route>
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <AccessGate>
+        <Routes>
+          <Route path="/" element={<OperationsPage />} />
+          <Route path="/operations/:operationId" element={<WorkspaceShell />}>
+            <Route index element={<Navigate to="overview" replace />} />
+            <Route path="overview" element={<OverviewPage />} />
+            <Route path="topology" element={<TopologyPage />} />
+            <Route path="hosts" element={<HostsPage />} />
+            <Route path="tunnels" element={<TunnelsPage />} />
+            <Route path="routes" element={<RoutesPage />} />
+            <Route path="dependencies" element={<DependenciesPage />} />
+            <Route path="events" element={<EventsPage />} />
+            <Route path="discovery" element={<DiscoveryPage />} />
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </AccessGate>
     </QueryClientProvider>
   );
 }

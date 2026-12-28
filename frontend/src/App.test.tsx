@@ -8,7 +8,7 @@ import { API, lab, server, writes } from "./test/server";
 
 const open = (path: string) =>
   render(
-    <MemoryRouter initialEntries={[`/operations/op-1/${path}`]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <MemoryRouter initialEntries={[`/operations/op-1/${path}`]}>
       <App />
     </MemoryRouter>,
   );

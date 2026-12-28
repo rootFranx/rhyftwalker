@@ -1,6 +1,7 @@
 """Tunnel CRUD and deterministic state reporting."""
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -8,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.v1.validation import apply_changes, require_in_operation, require_operation, visible
 from app.core.db import get_db
 from app.events.bus import record_event
+from app.ingest.reconcile import snapshot_of
 from app.ingest.review import confirm_present_fields
 from app.models.event import EventSource
 from app.models.host import Host
@@ -27,7 +29,7 @@ def _require_distinct_hosts(source_host_id: uuid.UUID, target_host_id: uuid.UUID
 
 
 @router.post("", response_model=TunnelRead, status_code=201)
-def create_tunnel(payload: TunnelCreate, db: Session = Depends(get_db)) -> TunnelRead:
+def create_tunnel(payload: TunnelCreate, db: Session = Depends(get_db, scope="function")) -> TunnelRead:
     require_operation(db, payload.operation_id)
     require_in_operation(db, Host, payload.source_host_id, payload.operation_id, "Source host")
     if payload.target_host_id is not None:
@@ -41,21 +43,26 @@ def create_tunnel(payload: TunnelCreate, db: Session = Depends(get_db)) -> Tunne
         operation_id=tunnel.operation_id,
         event_type="tunnel_declared",
         source=EventSource.USER,
-        payload={"tunnel_id": str(tunnel.id), "technology": tunnel.technology.value},
+        about=tunnel,
+        payload={
+            "tunnel_id": str(tunnel.id),
+            "technology": tunnel.technology.value,
+            "record": snapshot_of(tunnel),
+        },
     )
     return TunnelRead.model_validate(tunnel)
 
 
 @router.get("", response_model=list[TunnelRead])
 def list_tunnels(
-    operation_id: uuid.UUID, include_rejected: bool = False, db: Session = Depends(get_db)
+    operation_id: uuid.UUID, include_rejected: bool = False, db: Session = Depends(get_db, scope="function")
 ) -> list[TunnelRead]:
     tunnels = visible(TunnelRepository(db).list(operation_id=operation_id), include_rejected)
     return [TunnelRead.model_validate(t) for t in tunnels]
 
 
 @router.get("/{tunnel_id}", response_model=TunnelRead)
-def get_tunnel(tunnel_id: uuid.UUID, db: Session = Depends(get_db)) -> TunnelRead:
+def get_tunnel(tunnel_id: uuid.UUID, db: Session = Depends(get_db, scope="function")) -> TunnelRead:
     tunnel = TunnelRepository(db).get(tunnel_id)
     if tunnel is None:
         raise HTTPException(status_code=404, detail="Tunnel not found")
@@ -64,7 +71,7 @@ def get_tunnel(tunnel_id: uuid.UUID, db: Session = Depends(get_db)) -> TunnelRea
 
 @router.patch("/{tunnel_id}", response_model=TunnelRead)
 def update_tunnel(
-    tunnel_id: uuid.UUID, payload: TunnelUpdate, db: Session = Depends(get_db)
+    tunnel_id: uuid.UUID, payload: TunnelUpdate, db: Session = Depends(get_db, scope="function")
 ) -> TunnelRead:
     tunnel = TunnelRepository(db).get(tunnel_id)
     if tunnel is None:
@@ -82,20 +89,16 @@ def update_tunnel(
             operation_id=tunnel.operation_id,
             event_type="tunnel_updated",
             source=EventSource.USER,
-            payload={
-                "tunnel_id": str(tunnel.id),
-                "changes": {
-                    k: str(v) if isinstance(v, uuid.UUID) else v for k, v in changed.items()
-                },
-            },
+            about=tunnel,
+            payload={"tunnel_id": str(tunnel.id), **changed},
         )
     return TunnelRead.model_validate(tunnel)
 
 
 @router.patch("/{tunnel_id}/state")
 def report_tunnel_state(
-    tunnel_id: uuid.UUID, payload: TunnelStateReport, db: Session = Depends(get_db)
-) -> dict:
+    tunnel_id: uuid.UUID, payload: TunnelStateReport, db: Session = Depends(get_db, scope="function")
+) -> dict[str, Any]:
     """Report an observed/declared tunnel state.
 
     Deterministic by design (decision 3 of your Phase 0 approval): a
@@ -110,7 +113,7 @@ def report_tunnel_state(
             db,
             tunnel_id=tunnel_id,
             reported_state=payload.state,
-            source=payload.source,
+            source=EventSource.USER,
             occurred_at=payload.occurred_at or now,
             reporter=payload.reporter,
         )

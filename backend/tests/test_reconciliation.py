@@ -107,7 +107,7 @@ def test_a_discovered_record_is_marked_as_such(api, observe) -> None:
     assert (host["confirmed_fields"], host["primary_role"]) == ([], "unknown")
     observation = api.get("/observations", entity_id=host["id"])[0]
     assert observation["data"]["fields"] == {"hostname": "web"}
-    assert [e["event_type"] for e in api.events("record_discovered")] == ["record_discovered"] * 2
+    assert [e["event_type"] for e in api.events("record_discovered")] == ["record_discovered"] * 3
 
 
 def test_same_range_behind_two_hosts_is_two_networks(api, observe) -> None:
@@ -347,7 +347,7 @@ def test_what_a_source_stops_seeing_goes_stale_and_can_return(api, observe) -> N
     assert observe(minutes=2)["missing"] == 0
     observe(minutes=3, **web())
     assert [h["is_stale"] for h in api.get("/hosts")] == [False]
-    assert len(api.events("record_missing", "record_seen_again")) == 4
+    assert len(api.events("record_missing", "record_seen_again")) == 6
 
 
 def test_absence_means_nothing_outside_what_was_covered(api, observe) -> None:

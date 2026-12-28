@@ -5,7 +5,7 @@ name: rhyftwalker-e2e
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     environment:
       POSTGRES_USER: rhyftwalker_e2e
       POSTGRES_PASSWORD: rhyftwalker_e2e
@@ -21,12 +21,35 @@ services:
       timeout: 5s
       retries: 30
 
-  backend:
+  # Prepares the empty database, then signs the suite in the way an operator
+  # would: with secrets only the command line can create.
+  maintenance:
     build:
       context: ../../backend
-    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
-    environment:
+    image: rhyftwalker-e2e-backend
+    user: root # to write to a new volume
+    command: sh -c "rhyftwalker upgrade && rhyftwalker token e2e --days 1 > /access/token && rhyftwalker link > /access/link && chmod 644 /access/*"
+    environment: &backend-environment
       RHYFTWALKER_DATABASE_URL: postgresql+psycopg://rhyftwalker_e2e:rhyftwalker_e2e@postgres:5432/rhyftwalker_e2e
+      # The suite's own requests use the service name; the browser uses localhost.
+      RHYFTWALKER_ALLOWED_HOSTS: '["localhost", "127.0.0.1", "backend"]'
+    volumes:
+      - access:/access
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  backend:
+    image: rhyftwalker-e2e-backend
+    pull_policy: never
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      <<: *backend-environment
       RHYFTWALKER_INTEGRATIONS_DIR: /integrations
     volumes:
       - ../../frontend/e2e/integrations:/integrations:ro
@@ -34,21 +57,24 @@ services:
       default:
         ipv4_address: 10.213.77.11
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/ready')"]
       interval: 1s
       timeout: 5s
       retries: 30
     depends_on:
-      postgres:
-        condition: service_healthy
+      maintenance:
+        condition: service_completed_successfully
 
   frontend:
     build:
       context: ../../frontend
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
 
   # Not Ligolo-ng: a script that answers like its API.
   simulated-ligolo:
-    image: python:3.12-slim
+    image: python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
     command: python /simulated-ligolo.py
     volumes:
       - ../../frontend/e2e/simulated-ligolo.py:/simulated-ligolo.py:ro
@@ -61,10 +87,12 @@ services:
     environment:
       E2E_API_URL: http://backend:8000/api/v1
       # The shipped bundle calls localhost, so the browser maps those
-      # addresses onto the services. The production build is tested as is.
-      E2E_HOST_RULES: MAP localhost:4173 frontend:4173,MAP localhost:18080 backend:8000
+      # addresses onto the services. rebind.example is a hostile name that has
+      # been pointed at this machine. The production build is tested as is.
+      E2E_HOST_RULES: MAP localhost:4173 frontend:4173,MAP localhost:18080 backend:8000,MAP rebind.example:4173 frontend:4173,MAP rebind.example:18080 backend:8000
     volumes:
       - ../../frontend/test-results:/e2e/test-results
+      - access:/access:ro
     depends_on:
       backend:
         condition: service_healthy
@@ -72,6 +100,9 @@ services:
         condition: service_started
       simulated-ligolo:
         condition: service_started
+
+volumes:
+  access:
 
 # A known range, so the suite can run a real scan against these containers and
 # nothing else.

@@ -8,7 +8,7 @@ import { lab, writes } from "./test/server";
 
 const open = (path: string) =>
   render(
-    <MemoryRouter initialEntries={[`/operations/op-1/${path}`]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <MemoryRouter initialEntries={[`/operations/op-1/${path}`]}>
       <App />
     </MemoryRouter>,
   );
@@ -157,7 +157,7 @@ describe("topology", () => {
 it("describes discovery events in words", async () => {
   const at = "2026-01-10T09:00:00Z";
   const event = (id: number, event_type: string, payload: Record<string, unknown>) => ({
-    id, operation_id: "op-1", event_type, payload, source: "adapter" as const, occurred_at: at, ingested_at: at,
+    id, operation_id: "op-1", event_type, payload, source: "adapter" as const, actor: null, entity_type: null, entity_id: null, occurred_at: at, ingested_at: at,
   });
   lab.events = [
     event(3, "integration_offline", { name: "my ligolo", error: "refused" }),

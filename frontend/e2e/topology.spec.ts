@@ -46,7 +46,7 @@ test("3D: parallel tunnels stay visible while something is selected", async ({ p
     const clip = { x: at!.x - 4, y: at!.y - 4, width: 8, height: 8 };
     const image = (await page.screenshot({ clip })).toString("base64");
     const brightest = await page.evaluate(async (data) => {
-      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))]));
       const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
       context.drawImage(bitmap, 0, 0);
       return Math.max(...context.getImageData(0, 0, bitmap.width, bitmap.height).data.filter((_, i) => i % 4 === 0));

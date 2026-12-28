@@ -1,4 +1,4 @@
-import type { OperationEvent, Tunnel } from "../../api/types";
+import type { Host, Network, OperationEvent, Tunnel } from "../../api/types";
 import { hostName, networkName, tunnelEnds, words } from "../../graph/names";
 import type { EntityRef } from "../../graph/model";
 import { outcome } from "../discovery/outcome";
@@ -11,29 +11,54 @@ export interface EventDescription {
   rejected: boolean;
 }
 
-type Names = Pick<Infrastructure, "hostById" | "networkById" | "tunnelById">;
+export type Names = Pick<Infrastructure, "hostById" | "networkById" | "tunnelById">;
 
-/** Says what happened in words. Unrecognised types fall back to their raw name. */
-export function describeEvent(event: OperationEvent, names: Names): EventDescription {
+const NO_NAMES: Names = { hostById: new Map(), networkById: new Map(), tunnelById: new Map() };
+
+/**
+ * What the log itself says records were called, for those that no longer
+ * exist. Give it events newest first, as the API does: the latest copy wins.
+ */
+export function namesInLog(events: OperationEvent[]): Names {
+  const found = { hostById: new Map<string, Host>(), networkById: new Map<string, Network>(), tunnelById: new Map<string, Tunnel>() };
+  const keep = (value: unknown) => {
+    if (typeof value !== "object" || value === null || !("id" in value)) return;
+    const id = String(value.id);
+    if ("primary_role" in value && !found.hostById.has(id)) found.hostById.set(id, value as unknown as Host);
+    else if ("tunnel_type" in value && !found.tunnelById.has(id)) found.tunnelById.set(id, value as unknown as Tunnel);
+    else if ("cidr" in value && !found.networkById.has(id)) found.networkById.set(id, value as unknown as Network);
+  };
+  for (const { payload } of events) {
+    keep(payload.record);
+    keep(payload.merged_record);
+  }
+  return found;
+}
+
+/**
+ * Says what happened in words. Unrecognised types fall back to their raw name.
+ * `past` only names records that are gone; it never makes one look present.
+ */
+export function describeEvent(event: OperationEvent, names: Names, past: Names = NO_NAMES): EventDescription {
   const p = event.payload;
   const str = (key: string) => (typeof p[key] === "string" ? (p[key] as string) : null);
-  const host = names.hostById.get(str("host_id") ?? "");
-  const network = names.networkById.get(str("network_id") ?? "");
-  const tunnelById = (id: string | null): Tunnel | undefined => names.tunnelById.get(id ?? "");
+  const hosts = new Map([...past.hostById, ...names.hostById]);
+  const host = hosts.get(str("host_id") ?? "");
+  const networkId = str("network_id") ?? "";
+  const network = names.networkById.get(networkId) ?? past.networkById.get(networkId);
+  const tunnelById = (id: string | null): Tunnel | undefined => names.tunnelById.get(id ?? "") ?? past.tunnelById.get(id ?? "");
   const tunnel = tunnelById(str("tunnel_id"));
-  const ends = (item: Tunnel | undefined) => (item ? tunnelEnds(item, names.hostById) : "a tunnel");
+  const ends = (item: Tunnel | undefined) => (item ? tunnelEnds(item, hosts) : "a tunnel");
   const changed = Object.keys((p.changes as object | undefined) ?? {}).map(words).join(", ");
-  const at = (type: EntityRef["type"], id: string | null): EntityRef | null => (id ? { type, id } : null);
+  const exists = (type: EntityRef["type"], id: string) =>
+    type === "host" ? names.hostById.has(id) : type === "network" ? names.networkById.has(id) : type === "tunnel" ? names.tunnelById.has(id) : true;
+  // A record that has since been rejected, merged or removed has nothing to link to.
+  const at = (type: EntityRef["type"], id: string | null): EntityRef | null => (id && exists(type, id) ? { type, id } : null);
 
   const recordType = str("entity_type");
   const record = `${recordType ? words(recordType) : "record"} ${str("name") ?? ""}`.trim();
   const Record = record.charAt(0).toUpperCase() + record.slice(1);
-  // A record that has since been rejected, merged or removed has nothing to link to.
-  const recordId = str("entity_id") ?? "";
-  const live =
-    names.hostById.has(recordId) || names.networkById.has(recordId) || names.tunnelById.has(recordId) ||
-    recordType === "interface" || recordType === "route";
-  const recordRef = live ? at(recordType as EntityRef["type"], recordId) : null;
+  const recordRef = recordType ? at(recordType as EntityRef["type"], str("entity_id")) : null;
   const counts = (p.result ?? {}) as globalThis.Record<string, number>;
   const what =
     p.kind === "remote" ? `Scan of ${str("target")}` : p.kind === "local" ? "Interface collection on the backend machine" : "Import of a collected file";
@@ -46,6 +71,14 @@ export function describeEvent(event: OperationEvent, names: Names): EventDescrip
   switch (event.event_type) {
     case "operation_created":
       return result(`Operation “${str("name")}” created`, null);
+    case "operation_renamed":
+      return result(`Operation renamed from “${String((p.previous as globalThis.Record<string, unknown>).name)}” to “${str("name")}”`, null);
+    case "operation_archived":
+      return result("Operation archived", null);
+    case "operation_restored":
+      return result("Operation restored from the archive", null);
+    case "operation_deleted":
+      return result("Operation deleted", null);
     case "host_added":
       return result(`Host ${str("hostname") ?? hostName(host)} recorded`, at("host", str("host_id")));
     case "host_updated":
@@ -82,6 +115,14 @@ export function describeEvent(event: OperationEvent, names: Names): EventDescrip
         `${ends(tunnelById(str("dependent_tunnel_id")))} now depends on ${ends(tunnelById(str("depends_on_tunnel_id")))}`,
         at("tunnel", str("dependent_tunnel_id")),
       );
+    case "dependency_updated":
+      return result(`Dependency corrected: ${str("name")}`, at("tunnel", str("dependent_tunnel_id")));
+    case "dependency_removed":
+      return result(`Dependency removed: ${str("name")}`, at("tunnel", str("dependent_tunnel_id")));
+    case "record_removed": {
+      const parts = (p.also_removed as unknown[] | undefined)?.length ?? 0;
+      return result(`${Record} removed${parts ? `, with ${parts} ${parts === 1 ? "part" : "parts"} of it` : ""}`, null);
+    }
     case "record_discovered":
       return result(`${Record} discovered by ${str("source_name")}`, recordRef);
     case "record_changed":

@@ -1,6 +1,6 @@
 # RHYFTWALKER API Reference
 
-Current state as of Phase 5. All endpoints are under `/api/v1`.
+Current state as of version 0.6.0. All endpoints are under `/api/v1`.
 This is a living reference to the whole current API surface, not a
 per-phase log -- see `docs/development/PHASE_1_LOG.md`,
 `PHASE_2_LOG.md`, `PHASE_3_LOG.md`, `PHASE_4_LOG.md` and
@@ -18,8 +18,13 @@ These rules also hold everywhere, and are not repeated:
 - `PATCH` changes only the fields sent. A field it does not list is `422`,
   not ignored.
 - Lists are ordered oldest first, and updating a record does not move it.
-- Only discovery scopes and integrations have a `DELETE`. Records are
-  rejected or merged instead.
+- Every request except `/health`, `/health/ready` and `POST /session` needs
+  `Authorization: Bearer <token>`; without a valid one it is `401`. Get one for
+  a script with `rhyftwalker token`; see `docs/security.md`.
+- A body must be `application/json` (`415`), at most 10 MB (`413`) and sent
+  with its length (`411`). An unknown `Host` is `421`; an `Origin` that is not
+  the interface is `403`.
+- Anything that would change an archived operation is `409`.
 - Hosts, networks, interfaces, tunnels and routing entries all carry
   `evidence_source`, `review_status` (`discovered`, `confirmed` or
   `rejected`), `confirmed_fields` (set by an operator, never overwritten by
@@ -29,7 +34,14 @@ These rules also hold everywhere, and are not repeated:
 ## Health
 
 `GET /health` -- `{"status": "ok", "service": "rhyftwalker-backend"}`.
-No parameters, no auth. (Phase 1)
+- `GET /health/ready` -- `200` when the database answers, otherwise `503`.
+
+## Session
+
+- `POST /session` -- `{"code": str}` from a sign-in link -> `201` with `token`
+  and `expires_at`. A code works once.
+- `GET /session` -- what the token sent is, and when it ends.
+- `DELETE /session` -- `204`. Ends it at once.
 
 ## Operations
 
@@ -39,8 +51,22 @@ No parameters, no auth. (Phase 1)
 - `GET /operations` -- no parameters -> list of `OperationRead`.
 - `GET /operations/{operation_id}` -> `OperationRead`, or `404` if no
   operation with that id exists.
+- `PATCH /operations/{operation_id}` -- `name`, `status`
+  (`"active"|"archived"`). Archiving is `409` while a discovery job runs.
+- `GET /operations/{operation_id}/contents` -- how many of each record it holds.
+- `POST /operations/{operation_id}/delete` -- `{"confirm_name": str,
+  "erase_history"?: bool}` -> `204`. Permanent. `409` unless it is archived
+  and the name matches exactly.
+- `GET /operations/deleted` -- what is left of deleted operations.
 
-(Phase 2)
+## Removing records
+
+- `GET /records/{type}/{id}/removal` -> `{"name", "also_removes": [...],
+  "blockers": [str, ...]}`. `type` is `host`, `network`, `interface` or
+  `tunnel`.
+- `DELETE /records/{type}/{id}` -- `204`, or `409` with the reasons. Only for
+  records entered by hand that nothing else refers to; the rules are in
+  `docs/operations.md`.
 
 ## Hosts
 
@@ -99,7 +125,7 @@ No parameters, no auth. (Phase 1)
   through a report, below. (Phase 4)
 - `PATCH /tunnels/{tunnel_id}/state` -- body `{"state":
   "connected"|"reachable"|"unknown"|"disconnected", "source"?:
-  "adapter"|"user"|"system", "occurred_at"?: ISO-8601 datetime,
+  "user", "occurred_at"?: ISO-8601 datetime,
   "reporter"?: str}` -> `{"applied": bool, "reason": str | null,
   "tunnel_id": str, "state": str}`.
 
@@ -125,6 +151,9 @@ decision approved before Phase 2 implementation began)
   A tunnel depending on itself is `422`; an exact repeat is `409`.
 - `GET /dependencies?operation_id=<uuid>` -> every `DependencyRead` in the
   operation. (Phase 4)
+- `PATCH /dependencies/{dependency_id}` -- `dependent_tunnel_id`,
+  `depends_on_tunnel_id`, `dependency_type`.
+- `DELETE /dependencies/{dependency_id}` -- `204`. The tunnels stay.
 - `GET /dependencies/{tunnel_id}` -> list of `DependencyRead` where
   `dependent_tunnel_id` matches -- **one hop only**, towards
   what this tunnel needs (the opposite direction from `/impact` below). A
@@ -197,7 +226,10 @@ endpoints, Phase 3)
 
 - `GET /events?operation_id=<uuid>&limit=<int, default 100, max 500>`
   -> list of `EventRead` (`id`, `operation_id`, `event_type`,
-  `payload`, `source`, `occurred_at`, `ingested_at`), newest first.
+  `payload`, `source`, `actor`, `entity_type`, `entity_id`, `occurred_at`,
+  `ingested_at`), newest first. `actor` is `"operator"`, `"token: <name>"`, or
+  null for background work and for events logged before version 0.6.0. Add
+  `record_id=<uuid>` for one record, including one since removed.
   This is the append-only audit log every mutating action writes to --
   including rejected (stale) tunnel-state reports, which still appear
   here with `payload.applied == false`.
@@ -254,8 +286,7 @@ endpoints, Phase 3)
 
 ## Not yet implemented
 
-No authentication or authorization exists on any endpoint above --
-flagged since Phase 2, still true. No WebSocket endpoint exists yet
+No WebSocket endpoint exists yet
 (Phase 6). No endpoint persists a computed route, alternative path, or
 SPOF result to the `Route`/`RouteStep` tables -- every route-intelligence
 endpoint above computes on demand and returns, nothing more.

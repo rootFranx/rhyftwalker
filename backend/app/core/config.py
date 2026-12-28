@@ -1,8 +1,7 @@
 """Application configuration.
 
-All settings are sourced from environment variables (optionally via a
-.env file during local development). Nothing here hardcodes a secret or
-a connection string -- see .env.example at the repository root.
+Every setting comes from an environment variable, or a .env file during local
+development. See .env.example at the repository root.
 """
 from functools import lru_cache
 from pathlib import Path
@@ -26,27 +25,24 @@ class Settings(BaseSettings):
     )
     log_level: str = Field(default="INFO")
 
-    # Frontend origins allowed to call this API. Defaults cover Vite's dev
-    # server (5173) and the Docker-built preview server (4173). Override
-    # with RHYFTWALKER_CORS_ORIGINS='["https://example.com"]' (JSON array)
-    # if the frontend is ever served from somewhere else.
+    # The addresses the interface is opened at. A page from anywhere else is
+    # refused, so list a development server here only while using one:
+    # RHYFTWALKER_CORS_ORIGINS='["http://localhost:4173", "http://localhost:5173"]'
     cors_origins: list[str] = Field(
-        default_factory=lambda: [
-            "http://localhost:4173",
-            "http://127.0.0.1:4173",
-            "http://localhost:5173",
-            "http://127.0.0.1:5173",
-        ]
+        default_factory=lambda: ["http://localhost:4173", "http://127.0.0.1:4173"]
     )
-
-    # Scope / safety controls (Section 10 of the Phase 0 architecture review).
-    # Declared here as configuration surface from day one, even though the
-    # service that enforces this limit is not implemented until a later phase.
-    connectivity_probe_rate_limit_per_minute: int = Field(default=6)
+    # Names this API answers to. A web page that points its own name here is refused.
+    allowed_hosts: list[str] = Field(default_factory=lambda: ["localhost", "127.0.0.1"])
+    # Where sign-in links point.
+    public_url: str = "http://localhost:4173"
+    # Serves /docs and /openapi.json, which describe every endpoint.
+    api_docs: bool = False
 
     # Holds the files integrations refer to by name: a Ligolo-ng password, a
     # Chisel log. Mounted read-only in Docker.
     integrations_dir: Path = Field(default=Path("integrations"))
+    # Where `rhyftwalker backup` and `upgrade` write.
+    backup_dir: Path = Field(default=Path("backups"))
 
 
 @lru_cache

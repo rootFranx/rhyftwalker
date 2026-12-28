@@ -5,7 +5,14 @@ from typing import Any
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
-from app.ingest.reconcile import MODELS, is_blank, jsonable, lock_operation, record_entity_event
+from app.ingest.reconcile import (
+    MODELS,
+    is_blank,
+    jsonable,
+    lock_operation,
+    record_entity_event,
+    snapshot_of,
+)
 from app.models.dependency import Dependency
 from app.models.discovery import DiscoveryScope
 from app.models.event import EventSource
@@ -49,7 +56,8 @@ def confirm_changed_fields(entity: Any, changed: dict[str, Any]) -> None:
 def operation_of(session: Session, entity: Any) -> uuid.UUID:
     if isinstance(entity, (NetworkInterface, RoutingEntry)):
         entity = session.get(Host, entity.host_id)
-    return entity.operation_id
+    operation_id: uuid.UUID = entity.operation_id
+    return operation_id
 
 
 def _attached_to(session: Session, host: Host) -> list[tuple[EntityType, Any]]:
@@ -191,6 +199,7 @@ def merge_hosts(session: Session, keep: Host, duplicate: Host) -> None:
     if between is not None:
         raise ReviewError("A tunnel runs between these two records, so they are different hosts.")
     name = duplicate.hostname or duplicate.observed_name or str(duplicate.id)
+    merged_interfaces: list[dict[str, Any]] = []
     kept = {
         (i.ip_address, i.network_id): i
         for i in session.scalars(select(NetworkInterface).where(NetworkInterface.host_id == keep.id))
@@ -200,6 +209,7 @@ def merge_hosts(session: Session, keep: Host, duplicate: Host) -> None:
     ).all():
         twin = kept.get((item.ip_address, item.network_id)) or kept.get((item.ip_address, None))
         if twin is not None:
+            merged_interfaces.append(snapshot_of(item))
             _absorb(session, EntityType.INTERFACE, twin, item)
         else:
             item.host_id = keep.id
@@ -225,10 +235,12 @@ def merge_hosts(session: Session, keep: Host, duplicate: Host) -> None:
     session.expire(duplicate)
     session.expire(keep, ["interfaces"])
     duplicate_id = str(duplicate.id)
+    merged_record = snapshot_of(duplicate)
     _absorb(session, EntityType.HOST, keep, duplicate)
     record_entity_event(
         session, keep.operation_id, "records_merged", EntityType.HOST, keep, EventSource.USER,
-        merged_id=duplicate_id, merged_name=name,
+        merged_id=duplicate_id, merged_name=name, merged_record=merged_record,
+        merged_interfaces=merged_interfaces,
     )  # fmt: skip
 
 
@@ -237,16 +249,19 @@ def merge_networks(session: Session, keep: Network, duplicate: Network) -> None:
         raise ReviewError(f"{keep.cidr} and {duplicate.cidr} are different ranges.")
     lock_operation(session, keep.operation_id)
     name = f"{duplicate.label} ({duplicate.cidr})" if duplicate.label else duplicate.cidr
-    for model in (NetworkInterface, RoutingEntry, DiscoveryScope):
-        for item in session.scalars(select(model).where(model.network_id == duplicate.id)):
+    referring: tuple[Any, ...] = (NetworkInterface, RoutingEntry, DiscoveryScope)
+    for model in referring:
+        users: list[Any] = list(session.scalars(select(model).where(model.network_id == duplicate.id)))
+        for item in users:
             item.network_id = keep.id
     keep.is_target_scope = keep.is_target_scope or duplicate.is_target_scope
     session.flush()
     session.expire(duplicate)
     session.expire(keep, ["interfaces"])
     duplicate_id = str(duplicate.id)
+    merged_record = snapshot_of(duplicate)
     _absorb(session, EntityType.NETWORK, keep, duplicate)
     record_entity_event(
         session, keep.operation_id, "records_merged", EntityType.NETWORK, keep, EventSource.USER,
-        merged_id=duplicate_id, merged_name=name,
+        merged_id=duplicate_id, merged_name=name, merged_record=merged_record,
     )  # fmt: skip

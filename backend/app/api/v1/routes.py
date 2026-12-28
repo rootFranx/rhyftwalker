@@ -4,6 +4,7 @@ detection, wiring Stage 3.1's pure algorithms to the same
 build_operation_graph Phase 2 already established -- that function is
 unchanged."""
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
@@ -26,7 +27,7 @@ router = APIRouter(prefix="/routes", tags=["routes"])
 
 
 @router.post("/analyze", response_model=RouteAnalyzeResponse)
-def analyze_route(payload: RouteAnalyzeRequest, db: Session = Depends(get_db)) -> RouteAnalyzeResponse:
+def analyze_route(payload: RouteAnalyzeRequest, db: Session = Depends(get_db, scope="function")) -> RouteAnalyzeResponse:
     graph = build_operation_graph(db, payload.operation_id)
     try:
         result = shortest_path(graph, str(payload.source_host_id), str(payload.destination_host_id))
@@ -38,7 +39,9 @@ def analyze_route(payload: RouteAnalyzeRequest, db: Session = Depends(get_db)) -
 
 
 @router.get("/reachable")
-def reachable(operation_id: uuid.UUID, source_host_id: uuid.UUID, db: Session = Depends(get_db)) -> dict:
+def reachable(
+    operation_id: uuid.UUID, source_host_id: uuid.UUID, db: Session = Depends(get_db, scope="function")
+) -> dict[str, Any]:
     graph = build_operation_graph(db, operation_id)
     try:
         hosts = reachable_from(graph, str(source_host_id))
@@ -53,7 +56,7 @@ def get_alternative_routes(
     source_host_id: uuid.UUID,
     destination_host_id: uuid.UUID,
     k: int = Query(default=5, ge=1, le=20, description="Max number of alternative paths to return."),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> RouteAlternativesResponse:
     """Up to k simple paths, ordered by increasing cost.
 
@@ -87,7 +90,7 @@ def get_single_points_of_failure(
     destination_host_ids: list[uuid.UUID] = Query(
         default=[], description="Hosts to check reachability of; empty returns a vacuous result."
     ),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> SinglePointsOfFailureResponse:
     """Unlike /analyze and /alternatives, a source absent from this
     operation's graph is a 404 here, not a reachable=false-style

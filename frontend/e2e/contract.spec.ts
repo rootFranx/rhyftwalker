@@ -39,7 +39,10 @@ test("the running backend returns exactly the fields the interface expects", asy
     keys<Api.Dependency>("id", "dependent_tunnel_id", "depends_on_tunnel_id", "dependency_type", "created_at"),
   );
   expect(fields((await get(`/events?${q}`))[0])).toEqual(
-    keys<Api.OperationEvent>("id", "operation_id", "event_type", "payload", "source", "occurred_at", "ingested_at"),
+    keys<Api.OperationEvent>("id", "operation_id", "event_type", "payload", "source", "actor", "entity_type", "entity_id", "occurred_at", "ingested_at"),
+  );
+  expect(fields(await get(`/records/host/${lab.hosts.dc}/removal`))).toEqual(
+    keys<Api.RemovalPreview>("name", "also_removes", "blockers"),
   );
   expect(fields(await get(`/dependencies/${lab.tunnels.chisel}/impact`))).toEqual(
     keys<Api.DependencyImpact>("tunnel_id", "impacted_tunnel_ids"),

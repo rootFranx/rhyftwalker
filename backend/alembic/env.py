@@ -1,56 +1,32 @@
-"""Alembic environment configuration.
-
-Wired to the application Settings so the database URL is never
-duplicated between the app and the migration tooling. target_metadata
-points at app.models.Base.metadata as of Phase 2, so
-`alembic revision --autogenerate` now produces real diffs against the
-actual schema -- use it to verify 0001_initial_schema.py (hand-authored
-in this sandbox; see docs/development/PHASE_2_LOG.md) before trusting it.
-"""
+"""Alembic environment. The database URL comes from the application settings,
+unless the caller names another database (see app.maintenance)."""
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import create_engine, pool
 
 from app.core.config import get_settings
 from app.models import Base
 
 config = context.config
-
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
-
-settings = get_settings()
-config.set_main_option("sqlalchemy.url", settings.database_url)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata
 
 
-def run_migrations_offline() -> None:
-    url = config.get_main_option("sqlalchemy.url")
-    context.configure(
-        url=url,
-        target_metadata=target_metadata,
-        literal_binds=True,
-        dialect_opts={"paramstyle": "named"},
-    )
-    with context.begin_transaction():
-        context.run_migrations()
-
-
 def run_migrations_online() -> None:
-    connectable = engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
-    )
-    with connectable.connect() as connection:
+    url = config.attributes.get("database_url") or get_settings().database_url
+    engine = create_engine(url, poolclass=pool.NullPool)
+    with engine.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)
+        # One transaction for every pending migration: all of them, or none.
         with context.begin_transaction():
+            # Give up rather than wait behind something that never finishes.
+            connection.exec_driver_sql("SET LOCAL lock_timeout = '30s'")
             context.run_migrations()
 
 
 if context.is_offline_mode():
-    run_migrations_offline()
-else:
-    run_migrations_online()
+    raise RuntimeError("Offline mode is not supported: migrations read existing rows.")
+run_migrations_online()

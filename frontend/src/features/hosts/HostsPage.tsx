@@ -6,6 +6,7 @@ import { Empty, ErrorNote, Fact, Facts, StateMark, Time } from "../../components
 import { LastSeen, TrustMark } from "../../components/trust";
 import { hostName, networkName, tunnelKind } from "../../graph/names";
 import { EvidenceList, ReviewBar } from "../evidence/Evidence";
+import { RemoveButton } from "../record/RemoveRecord";
 import { useRecorder } from "../../state/recorder";
 import { useSelection, useWorkspace, useWorkspacePath } from "../../state/workspace";
 
@@ -73,6 +74,7 @@ function Dossier({ host }: { host: Host }) {
           <Link className="btn" to={path("topology", { sel: `host:${host.id}` })}>
             Show on topology
           </Link>
+          <RemoveButton type="host" id={host.id} record={host} />
         </div>
       </header>
       <ReviewBar item={{ type: "host", id: host.id }} record={host} />
@@ -127,10 +129,11 @@ function Dossier({ host }: { host: Host }) {
                       <td className="py-2 pr-6">
                         <LastSeen record={item} />
                       </td>
-                      <td className="py-1 text-right">
+                      <td className="whitespace-nowrap py-1 text-right">
                         <button type="button" className="btn btn-quiet" aria-label={`Edit ${item.ip_address}`} onClick={() => open({ form: "interface-edit", id: item.id })}>
                           Edit
                         </button>
+                        <RemoveButton type="interface" id={item.id} record={item} quiet label={`Remove ${item.ip_address}`} />
                       </td>
                     </tr>
                   );

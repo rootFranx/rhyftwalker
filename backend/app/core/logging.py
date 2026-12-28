@@ -1,10 +1,4 @@
-"""Structured logging setup.
-
-Phase 1 provides the logging configuration only. Services introduced in
-later phases should call get_logger(__name__) rather than the stdlib
-logging.getLogger directly, so log formatting stays consistent as the
-codebase grows.
-"""
+"""Logging setup."""
 import logging
 import sys
 
@@ -21,7 +15,3 @@ def configure_logging() -> None:
     )
     # One line per request would bury everything else once integrations are polled.
     logging.getLogger("httpx").setLevel(logging.WARNING)
-
-
-def get_logger(name: str) -> logging.Logger:
-    return logging.getLogger(name)

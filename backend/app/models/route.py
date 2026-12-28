@@ -11,13 +11,16 @@ mathematically valid path is not automatically a verified one.
 """
 import enum
 import uuid
-from typing import Optional
+from typing import Optional, TYPE_CHECKING
 
 from sqlalchemy import Enum as SAEnum, Float, ForeignKey, Integer
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin, enum_values_callable
+
+if TYPE_CHECKING:
+    from app.models.tunnel import Tunnel
 
 
 class VerificationStatus(str, enum.Enum):

@@ -37,7 +37,7 @@ router = APIRouter(tags=["provenance"])
 
 @router.get("/observations", response_model=list[ObservationRead])
 def list_observations(
-    operation_id: uuid.UUID, entity_id: uuid.UUID | None = None, db: Session = Depends(get_db)
+    operation_id: uuid.UUID, entity_id: uuid.UUID | None = None, db: Session = Depends(get_db, scope="function")
 ) -> list[ObservationRead]:
     stmt = select(Observation).where(Observation.operation_id == operation_id)
     if entity_id is not None:
@@ -48,7 +48,7 @@ def list_observations(
 
 @router.post("/observations/{observation_id}/settle", response_model=ObservationRead)
 def settle(
-    observation_id: uuid.UUID, payload: SettleRequest, db: Session = Depends(get_db)
+    observation_id: uuid.UUID, payload: SettleRequest, db: Session = Depends(get_db, scope="function")
 ) -> ObservationRead:
     """Decide between a recorded value and the different one a source reports."""
     observation = db.get(Observation, observation_id)
@@ -63,7 +63,7 @@ def settle(
 
 @router.get("/routing-entries", response_model=list[RoutingEntryRead])
 def list_routing_entries(
-    operation_id: uuid.UUID, include_rejected: bool = False, db: Session = Depends(get_db)
+    operation_id: uuid.UUID, include_rejected: bool = False, db: Session = Depends(get_db, scope="function")
 ) -> list[RoutingEntryRead]:
     stmt = (
         select(RoutingEntry)
@@ -77,7 +77,7 @@ def list_routing_entries(
 
 
 @router.post("/review")
-def review(payload: ReviewRequest, db: Session = Depends(get_db)) -> dict[str, int]:
+def review(payload: ReviewRequest, db: Session = Depends(get_db, scope="function")) -> dict[str, int]:
     """Accept or reject records. All of them, or none if any cannot be."""
     require_operation(db, payload.operation_id)
     entities: list[tuple[EntityType, Any]] = []
@@ -106,7 +106,7 @@ def _pair(db: Session, model: Any, keep_id: uuid.UUID, duplicate_id: uuid.UUID, 
 
 @router.post("/hosts/{host_id}/merge", response_model=HostRead)
 def merge_into_host(
-    host_id: uuid.UUID, payload: MergeRequest, db: Session = Depends(get_db)
+    host_id: uuid.UUID, payload: MergeRequest, db: Session = Depends(get_db, scope="function")
 ) -> HostRead:
     """State that two records are one machine. Keeps this one."""
     keep, duplicate = _pair(db, Host, host_id, payload.duplicate_id, "Host")
@@ -119,7 +119,7 @@ def merge_into_host(
 
 @router.post("/networks/{network_id}/merge", response_model=NetworkRead)
 def merge_into_network(
-    network_id: uuid.UUID, payload: MergeRequest, db: Session = Depends(get_db)
+    network_id: uuid.UUID, payload: MergeRequest, db: Session = Depends(get_db, scope="function")
 ) -> NetworkRead:
     """State that two records of one range are the same network. Keeps this one."""
     keep, duplicate = _pair(db, Network, network_id, payload.duplicate_id, "Network")

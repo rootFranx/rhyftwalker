@@ -1,7 +1,8 @@
 import "@testing-library/jest-dom/vitest";
 import { configure } from "@testing-library/react";
 import { cleanup } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, vi } from "vitest";
+import { setSession } from "../api/session";
 import { resetLab, server } from "./server";
 
 // jsdom has no canvas, so the 2D renderer is replaced by one button per element.
@@ -18,9 +19,11 @@ HTMLDialogElement.prototype.close = function () {
 };
 HTMLCanvasElement.prototype.getContext = () => null;
 
+beforeEach(() => setSession("test-session"));
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   server.resetHandlers();
   resetLab();
 });

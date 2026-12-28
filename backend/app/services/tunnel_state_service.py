@@ -10,7 +10,7 @@ recorded in the payload, so it stays available for investigation
 """
 import uuid
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -32,7 +32,7 @@ def apply_tunnel_state_report(
     source: EventSource,
     occurred_at: Optional[datetime] = None,
     reporter: str = "manual",
-) -> dict:
+) -> dict[str, Any]:
     """Apply (or reject as stale) one state report for a tunnel.
 
     Returns {"applied": bool, "reason": str | None, "tunnel_id": str,
@@ -60,6 +60,7 @@ def apply_tunnel_state_report(
         operation_id=tunnel.operation_id,
         event_type="tunnel_state_reported",
         source=source,
+        about=tunnel,
         occurred_at=occurred_at,
         payload={
             "tunnel_id": str(tunnel_id),

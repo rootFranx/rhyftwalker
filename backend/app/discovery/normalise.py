@@ -1,7 +1,7 @@
 """Turns collector output into Snapshots."""
 import uuid
 from datetime import datetime
-from typing import Any, Literal, Optional
+from typing import Any, Literal, Optional, get_args
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
@@ -53,7 +53,7 @@ class LocalReport(BaseModel):
     routes: list[ReportedRoute] = Field(max_length=5000)
 
 
-assert LocalReport.model_fields["format"].annotation == Literal[FORMAT]  # type: ignore[valid-type]
+assert get_args(LocalReport.model_fields["format"].annotation) == (FORMAT,)
 
 
 def local_snapshot(

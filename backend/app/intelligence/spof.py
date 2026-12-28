@@ -10,14 +10,16 @@ for nodes and O(E*(V+E)) for edges -- fine at the node/edge counts one
 engagement produces (Section 12, Risk 3), and correct regardless of
 graph shape, which an approximate shortcut would not guarantee here.
 """
+from typing import Any
+
 import networkx as nx
 
 from app.intelligence.route_engine import NoPathError, reachable_from
 
 
 def single_points_of_failure(
-    graph: nx.MultiDiGraph, source: str, destinations: set[str]
-) -> dict:
+    graph: "nx.MultiDiGraph[str]", source: str, destinations: set[str]
+) -> dict[str, Any]:
     """For each node and each edge in the graph (except the source
     itself, whose own removal trivially disconnects everything and is
     not an interesting finding), remove it from a working copy and

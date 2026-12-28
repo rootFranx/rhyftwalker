@@ -25,7 +25,7 @@ _STATE_COST_MULTIPLIER: dict[TunnelState, float] = {
 
 def build_operation_graph(
     session: Session, operation_id: uuid.UUID, *, include_disconnected: bool = False
-) -> nx.MultiDiGraph:
+) -> "nx.MultiDiGraph[str]":
     """Build a directed multigraph of Hosts connected by Tunnels.
 
     Nodes are Host ids (as strings). Each Tunnel with a target host
@@ -36,7 +36,7 @@ def build_operation_graph(
     DISCONNECTED tunnel is excluded unless include_disconnected is set
     (used for "what paths existed historically" style queries, Section 8).
     """
-    graph: nx.MultiDiGraph = nx.MultiDiGraph()
+    graph: "nx.MultiDiGraph[str]" = nx.MultiDiGraph()
 
     hosts = session.scalars(
         select(Host).where(

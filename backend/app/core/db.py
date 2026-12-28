@@ -12,8 +12,10 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, futu
 
 
 def get_db() -> Generator[Session, None, None]:
-    """FastAPI dependency: one Session per request, committed on success,
-    rolled back on exception."""
+    """One session per request, committed on success, rolled back on error.
+
+    Always used as Depends(get_db, scope="function"). FastAPI would otherwise
+    commit after replying, and could report a change that then failed to save."""
     db = SessionLocal()
     try:
         yield db
