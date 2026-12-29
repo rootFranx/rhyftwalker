@@ -70,8 +70,8 @@ of service.
   `integrations/`, until `scripts/protect-folders.ps1` has been run.
 - Loss of the disk. The database and the backups are not encrypted; use full
   disk encryption.
-- The database password is the published default. Nothing outside Docker can
-  reach the database on Windows and macOS. On Linux, local users can reach
-  container addresses, so change it there if you share the machine.
+- Someone who can read `infrastructure/docker/.env` or run `docker inspect` has the
+  database password. Nothing outside Docker can reach the database on Windows
+  and macOS. On Linux, local users can reach container addresses.
 - The backend connects as the owner of the database, so the append-only event
   log guards against mistakes, not against someone who controls the backend.

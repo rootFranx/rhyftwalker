@@ -46,6 +46,14 @@ Phase 5 of 10 implemented. What that means concretely:
 
 Needs Docker with Compose 2.24 or later.
 
+First choose a password for the database. Copy the example, then open the copy
+and put 32 or more random letters and digits after the `=`. Without one, nothing
+starts. Git ignores the copy.
+
+```bash
+cp infrastructure/docker/.env.example infrastructure/docker/.env
+```
+
 ```bash
 docker compose -f infrastructure/docker/docker-compose.yml up -d --build --wait
 docker compose -f infrastructure/docker/docker-compose.yml exec backend rhyftwalker link
@@ -60,8 +68,8 @@ once. The database is created, or backed up and upgraded, by the first command.
 
 Use `127.0.0.1`, not `localhost`; `docs/security.md` says why.
 
-On Windows, close `backups/` and `integrations/` to other accounts on the
-machine. Once is enough:
+On Windows, close `backups/`, `integrations/` and that `.env` to other accounts on
+the machine. Once is enough:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/protect-folders.ps1
@@ -81,7 +89,7 @@ Every suite runs in its own Compose project with an in-memory database, on a
 network the development database is not part of.
 
 ```bash
-# Backend: 740 tests, then types and lint
+# Backend: 752 tests, then types and lint
 docker compose -f infrastructure/docker/docker-compose.test.yml run --rm --build tests
 docker compose -f infrastructure/docker/docker-compose.test.yml run --rm tests sh -c "mypy app routing_validation && ruff check ."
 
@@ -121,7 +129,7 @@ Backend, in a virtual environment:
 ```bash
 cd backend
 pip install -e ".[dev]"
-cp ../.env.example .env    # edit both database URLs
+cp ../.env.example .env    # put in the database password; see the comments
 createdb rhyftwalker       # once
 createdb rhyftwalker_test  # once; pytest drops every table in this database
 rhyftwalker upgrade

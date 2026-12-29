@@ -8,6 +8,8 @@ name: rhyftwalker-test
 services:
   postgres-test:
     image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    # Not a secret: this database lives in memory, only while the tests run, and has
+    # no published port. The one in docker-compose.yml has a password of its own.
     environment:
       POSTGRES_USER: rhyftwalker_test
       POSTGRES_PASSWORD: rhyftwalker_test

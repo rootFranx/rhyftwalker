@@ -3,9 +3,10 @@ unless the caller names another database (see app.maintenance)."""
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import create_engine, pool
+from sqlalchemy import pool
 
 from app.core.config import get_settings
+from app.core.engine import build_engine
 from app.models import Base
 
 config = context.config
@@ -17,7 +18,7 @@ target_metadata = Base.metadata
 
 def run_migrations_online() -> None:
     url = config.attributes.get("database_url") or get_settings().database_url
-    engine = create_engine(url, poolclass=pool.NullPool)
+    engine = build_engine(url, poolclass=pool.NullPool)
     with engine.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)
         # One transaction for every pending migration: all of them, or none.

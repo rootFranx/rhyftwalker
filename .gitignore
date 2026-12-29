@@ -2,8 +2,56 @@
 .env
 .env.*
 !.env.example
+*.env
+.envrc
 *.pem
 *.key
+
+# Keys, certificates and password stores
+id_rsa*
+id_dsa*
+id_ecdsa*
+id_ed25519*
+*.ppk
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.crt
+*.cer
+*.der
+*.kdbx
+*.ovpn
+.ssh/
+.gnupg/
+
+# Files that hold credentials
+credentials.json
+secrets.json
+secrets.yml
+secrets.yaml
+secrets/
+token.txt
+tokens.txt
+password.txt
+passwords.txt
+.npmrc
+.pypirc
+.netrc
+_netrc
+.pgpass
+pgpass.conf
+.git-credentials
+.aws/
+.kube/
+kubeconfig
+
+# Compose settings of one machine
+docker-compose.override.yml
+docker-compose.override.yaml
+compose.override.yml
+compose.override.yaml
+docker-compose.local.yml
 
 # Passwords and logs of connected tunnel tools
 /integrations/*
@@ -14,7 +62,48 @@
 /backups/*
 !/backups/.gitkeep
 *.sql
+*.sql.*
 *.dump
+*.dump.*
+*.backup
+*.bak
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+
+# What an assessment collects
+*.pcap
+*.pcapng
+*.cap
+*.nmap
+*.gnmap
+nmap*.xml
+scan.xml
+*-scan.xml
+*.har
+*.kirbi
+*.ccache
+/loot/
+/evidence/
+/engagements/
+
+# Tunnel tools: downloads, certificates, settings
+*.exe
+*.dll
+*.msi
+ligolo-selfcerts/
+ligolo-ng.yaml
+ligolo-ng.yml
+
+# Archives
+*.zip
+*.7z
+*.rar
+*.tar
+*.tar.*
+*.tgz
 
 # Python
 __pycache__/
@@ -39,6 +128,10 @@ test-results/
 
 # Logs, editors, OS
 *.log
+*.log.*
+nohup.out
+*.dmp
+.claude/
 .idea/
 .vscode/
 .DS_Store

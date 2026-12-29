@@ -1,10 +1,12 @@
 <#
 Lets only your Windows account, administrators and Windows itself open
-backups/ and integrations/. Run it once, as the account you use RHYFTWALKER
-with; files added later get the same protection. Why: docs/operations.md
+backups/, integrations/ and the .env file with the database password. Run it
+once that file exists, as the account you use RHYFTWALKER with; files added to
+the folders later get the same protection. Why: docs/operations.md
 #>
 param(
-    [string[]]$Folder = @("backups", "integrations" | ForEach-Object { Join-Path (Split-Path $PSScriptRoot) $_ })
+    [string[]]$Folder = @("backups", "integrations" | ForEach-Object { Join-Path (Split-Path $PSScriptRoot) $_ }),
+    [string]$EnvFile = (Join-Path (Split-Path $PSScriptRoot) "infrastructure\docker\.env")
 )
 $ErrorActionPreference = "Stop"
 $me = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -42,3 +44,17 @@ foreach ($path in $Folder) {
     }
     Write-Output "$path is limited to $($me.Name), administrators and Windows."
 }
+
+if (Test-Path -LiteralPath $EnvFile -PathType Leaf) {
+    $EnvFile = (Resolve-Path -LiteralPath $EnvFile).ProviderPath
+    $grants = $allowed | ForEach-Object { "*${_}:F" }
+    Invoke-Icacls $EnvFile /inheritance:r /grant:r @grants /Q
+    foreach ($sid in @(Get-Allowed $EnvFile | Where-Object { $_ -notin $allowed })) {
+        Invoke-Icacls $EnvFile /remove "*$sid" /Q
+    }
+    foreach ($sid in Get-Allowed $EnvFile) {
+        if ($sid -notin $allowed) { throw "$EnvFile can still be opened by $sid." }
+    }
+    Write-Output "$EnvFile is limited to $($me.Name), administrators and Windows."
+}
+else { Write-Output "There is no $EnvFile yet. Run this again once there is." }

@@ -5,6 +5,10 @@ Commands are run from the project folder. `COMPOSE` stands for
 
 ## Install and sign in
 
+Once, before the first start: copy `infrastructure/docker/.env.example` to `.env` in the
+same folder and put a password for the database in it. See
+[The database password](#the-database-password).
+
 ```bash
 COMPOSE up -d --build --wait
 COMPOSE exec backend rhyftwalker link
@@ -25,7 +29,7 @@ count.
 ## Who can open the folders
 
 `backups/` holds everything recorded, and `integrations/` holds tool passwords
-and logs. Neither is encrypted.
+and logs. Neither is encrypted. `infrastructure/docker/.env` holds the database password.
 
 **Windows.** A folder made outside your user profile can usually be read, and
 often changed, by every account on the machine. Someone signed in as another
@@ -37,7 +41,7 @@ once, as the account you use RHYFTWALKER with:
 powershell -ExecutionPolicy Bypass -File scripts/protect-folders.ps1
 ```
 
-It limits both folders, and everything put in them later, to your account,
+It limits both folders, everything put in them later, and `.env` to your account,
 administrators and Windows itself, and checks the result. Administrators can
 always get in; only encryption keeps them out. A file **moved** in from
 elsewhere keeps its old permissions, so run it again after moving one. The file
@@ -47,6 +51,30 @@ modes RHYFTWALKER sets have no effect on Windows. To undo it:
 **Linux.** Backup files are created readable by their owner only, user 10001 in
 Docker. `backups/` must be writable by user 10001, and the files in
 `integrations/` readable by it: `sudo chown 10001 backups && chmod 700 backups`.
+Close `.env` as well: `chmod 600 infrastructure/docker/.env`.
+
+## The database password
+
+It is only in `infrastructure/docker/.env`, as `RHYFTWALKER_DATABASE_PASSWORD`. Compose
+gives it to PostgreSQL, `maintenance` and the backend, and starts nothing if it
+is missing or empty. Use letters and digits, because Compose gives `$`, `#` and
+quotes a meaning of their own. `docker compose config` and `docker inspect` show it, so
+do not share what they print.
+
+PostgreSQL reads it only when it creates a new database. For one that exists,
+including any from before a password had to be chosen, change both, in this
+order:
+
+1. Back up, and `verify` the backup.
+2. `COMPOSE exec postgres psql -U rhyftwalker -c "\password"` asks for the new
+   password twice. It is not shown, and is encrypted before it is sent.
+3. Put the same one in `.env`.
+4. `COMPOSE up -d --wait`
+
+If the two differ, the backend does not start and `COMPOSE logs maintenance` says that
+password authentication failed. Nothing is lost: repeat steps 2 to 4. Records,
+backups and sessions do not depend on the password. A restored backup keeps the
+current one.
 
 ## Backup
 

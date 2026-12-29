@@ -2,4 +2,43 @@ node_modules/
 dist/
 test-results/
 playwright-report/
-.env
+coverage/
+.vite/
+
+# Vite puts VITE_* values from these into the JavaScript everyone is sent.
+**/.env
+**/.env.*
+**/*.env
+**/.envrc
+
+# Keys, certificates and credentials
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.jks
+**/*.crt
+**/*.cer
+**/id_rsa*
+**/id_ecdsa*
+**/id_ed25519*
+**/.npmrc
+**/.netrc
+**/.git-credentials
+**/credentials.json
+**/secrets.json
+**/secrets/
+**/token.txt
+**/password.txt
+
+# Logs, dumps, captures, and settings of one machine
+**/*.log
+**/*.log.*
+**/*.dump
+**/*.sql
+**/*.har
+**/*.pcap
+**/.claude/
+**/.idea/
+**/.vscode/
+.git/
