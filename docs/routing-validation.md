@@ -97,16 +97,16 @@ carries and what is out of date.
 ## That it finds faults
 
 - The hand-made networks include every finding of the Batch 2 review about
-  routes, with the wrong answers that the engine of commit `0f68a65` gave.
+  routes, with the wrong answers that the engine of commit `d7ff598` gave.
   The code and older commit messages call it `ad2a829`, its name before the
-  author address in the history was replaced.
+  history was rewritten.
 - Eight faults of that engine are put back into the present one, one at a time.
   The random networks have to show each.
 
 To run it on the old engine itself, which must fail:
 
 ```powershell
-git archive -o "$env:TEMP\old-engine.tar" 0f68a65 backend/app
+git archive -o "$env:TEMP\old-engine.tar" d7ff598 backend/app
 ```
 
 ```powershell
