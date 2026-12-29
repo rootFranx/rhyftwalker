@@ -15,13 +15,10 @@ from routing_validation.simulator import BOTH, Simulator
 Ask = Callable[[Records], Any]
 PORTS = [22, 53, 443, 1080]
 
-EQUAL_ENTRIES = "a part of a network, with equal entries"
 NO_NETWORK = "a port at an address without a network"
 #: Differences that are understood and were left as they are. They are counted
 #: apart and never fail a run. A test fails once one is gone, so it can go here too.
 KNOWN = {
-    EQUAL_ENTRIES: "A route to a part of a network does not say that its host has two equal entries for that part. "
-    "The answer as a whole does say that it is uncertain.",
     NO_NETWORK: "A host has one address twice, once without a network. A port open at it on the recorded network is "
     "also shown for the other. Which is right cannot be told from the records.",
 }
@@ -136,11 +133,7 @@ class Comparison:
             does = self._leads_to(expected, self._alone(route, source), network)
             says = "all" if route.outcome == "reachable" else "part"
             if does == "nothing" or (says == "all" and does != "all"):
-                kind = "route to network by itself"
-                if says == "part" and self._equal_entries(expected, route, network):
-                    if self._leads_to(expected, self._alone(route, source, certain=False), network) != "nothing":
-                        kind = EQUAL_ENTRIES
-                self._same(kind, start, goal, f"{says} of it by {self._way(route)}", does, count=count)
+                self._same("route to network by itself", start, goal, f"{says} of it by {self._way(route)}", does, count=count)
         protocol = self.chance.choice(["tcp", "udp"])
         [found] = self._trace(start, goal, port=53, protocol=protocol)
         self._same(f"trace {protocol} network", start, goal, found.outcome, expected.network(network, [protocol]), port=53, protocol=protocol)
@@ -159,16 +152,6 @@ class Comparison:
         reached = {a for n, a, _ in run.on if n == network}
         there = [a in reached for a in expected.addresses(network)]
         return "all" if all(there) else "part" if any(there) else "nothing"
-
-    @staticmethod
-    def _equal_entries(expected: Expected, route: Any, network: str) -> bool:
-        """Whether a host on the way has another line in its table that is as good as the one used."""
-        used = [(s.origin.id, s.route_id) for s in route.steps if s.route_id]
-        return any(
-            len(lines := expected.maybe.lines(host, address)) > 1 and entry in [getattr(line, "id", None) for line in lines]
-            for host, entry in used
-            for address in expected.addresses(network)
-        )
 
     def _routes(self, found: Any, source: str, host: str, protocol: Optional[str], options: dict[str, Any]) -> None:
         """What each route says of itself, apart from what the best of them says of the host."""
@@ -193,11 +176,11 @@ class Comparison:
             if route.port is None and any(s.capability == "proxy" for s in route.steps):
                 self._same("carries", start, goal, route.carries, "TCP connections only", **options)
 
-    def _alone(self, route: Any, source: str, certain: bool = True) -> Simulator:
+    def _alone(self, route: Any, source: str) -> Simulator:
         """The simulator, limited to the hosts and tunnels of one route."""
         places = [place for step in route.steps for place in (step.origin, step.to)]
         return Simulator(
-            self.records, certain=certain and not any(step.doubts for step in route.steps), source=source,
+            self.records, certain=not any(step.doubts for step in route.steps), source=source,
             tunnels={s.tunnel_id for s in route.steps if s.tunnel_id}, hosts={source, *(p.id for p in places if p.type == "host")},
         )  # fmt: skip
 

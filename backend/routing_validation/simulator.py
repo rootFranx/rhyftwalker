@@ -238,7 +238,7 @@ class Simulator:
             seen.add(mark)
             if sent_by is not None and self._has(here, address, network):
                 ends.add(here)
-            lines = self.lines(here, address)
+            lines = self._look_up(here, address)
             if not lines and sent_by is not None and sent_by.network == network and not self.certain:
                 # Only the table before this one says that it gets there from here.
                 ends.add(None)
@@ -256,7 +256,7 @@ class Simulator:
         self._sent[key] = ends
         return ends
 
-    def lines(self, host: str, address: Address) -> list[Union[str, Entry]]:
+    def _look_up(self, host: str, address: Address) -> list[Union[str, Entry]]:
         """The lines of a table in use for an address: networks it is on, by id, or entries."""
         attached = dict.fromkeys(i.network for i in self.interfaces_of[host] if i.network)
         found: list[tuple[int, Union[str, Entry]]] = [

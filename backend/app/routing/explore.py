@@ -51,6 +51,8 @@ _STALE_TUNNEL = 8 * DOUBTFUL
 _STALE_RECORD = DOUBTFUL
 _INFERRED = 2 * DOUBTFUL
 _BLOCKED = 10**12
+#: Entries named in one sentence.
+_NAMED = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -310,18 +312,16 @@ class Explorer:
     def _routed(self, node: Node, host: str, area: Area, tag: Optional[str]) -> Iterator[Move]:
         choice = self.choose(host, area.range)
         covering, chosen = choice.covering, choice.chosen
-        doubt: tuple[str, ...] = ()
-        if len(chosen) > 1:
-            doubt = (
-                f"{self._host(host)} has {len(chosen)} equal ways to send {self._range(area)}. "
-                "Which one it uses is not recorded.",
-            )
         for row in chosen:
             for move in self._follow(node, host, row, area, tag):
-                yield replace(move, doubts=(*doubt, *move.doubts), cost=move.cost + _INFERRED) if doubt else move
+                yield self._one_of(move, host, chosen, self._range(area))
         if area.whole:
             for row in choice.narrower:
+                # What is as good as this entry is a matter of its own range.
+                equal = self.choose(host, row.range).chosen
                 for move in self._follow(node, host, row, area, tag):
+                    if row in equal:
+                        move = self._one_of(move, host, equal, row.range.text)
                     yield replace(move, part=self._row_name(row), cost=move.cost + _PARTIAL)
         if not self._explains(area):
             return
@@ -338,6 +338,19 @@ class Explorer:
             for move in self._follow(node, host, row, area, tag):
                 yield self._blocked(move, block)
         yield from self._unrouted(node, host, area, tag, chosen)
+
+    def _one_of(self, move: Move, host: str, equal: list[Row], range_: str) -> Move:
+        """A move by one of several entries that are as good as each other is in doubt."""
+        if len(equal) < 2:
+            return move
+        names = [self._row_name(row) for row in equal[:_NAMED]]
+        rest = [f"{len(equal) - _NAMED} more"] if len(equal) > _NAMED else []
+        *most, last = names + rest
+        doubt = (
+            f"{self._host(host)} has {len(equal)} equal ways to send {range_}: {', '.join(most)} and {last}. "
+            "Which one it uses is not recorded."
+        )
+        return replace(move, doubts=(doubt, *move.doubts), cost=move.cost + _INFERRED)
 
     def _explains(self, area: Area) -> bool:
         return self.aim is not None and any(area is wanted for wanted in self.aim)

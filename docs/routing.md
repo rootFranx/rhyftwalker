@@ -75,8 +75,9 @@ its routes, so a missing one is missing.
 
 Each host's table is read the way the machine reads it: the most specific entry
 that covers the range, then the network the host is on, then the lowest metric.
-If entries are still equal, all are kept and the route says that the choice is
-not recorded.
+If entries are still equal, all are kept, and the route names them and says that
+the choice is not recorded. The same goes for a route to a part of a network that
+has equal entries of its own.
 
 A table can send part of a network elsewhere. Each such part is then looked at by
 itself. The network is reached only if every part of it is, *partly* reached if

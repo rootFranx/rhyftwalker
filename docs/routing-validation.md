@@ -98,7 +98,7 @@ carries and what is out of date.
 
 - The hand-made networks include every finding of the Batch 2 review about
   routes, with the wrong answers that the engine of commit `ad2a829` gave.
-- Seven faults of that engine are put back into the present one, one at a time.
+- Eight faults of that engine are put back into the present one, one at a time.
   The random networks have to show each.
 
 To run it on the old engine itself, which must fail:
@@ -121,17 +121,17 @@ docker compose -f infrastructure/docker/docker-compose.test.yml run --rm --no-de
 
 ## Known differences
 
-These are understood and were left as they are. They are counted apart, do not
-fail a run, and a test fails once one of them is gone.
+One is understood and was left as it is. It is counted apart, does not fail a
+run, and a test fails once it is gone.
 
-- **A part of a network, with equal entries.** A host has two equally good
-  entries for a part of a network. The answer says that it is uncertain, but the
-  route to that part does not say why. The engine should.
 - **A port at an address without a network.** One host has the same address
   twice, once without a network. A port open at the first is also shown for the
   second. The records do not tell which is right.
 
-Both are rare: a handful in thousands of networks.
+It is rare: one in thousands of networks.
+
+A second one was a fault of the engine and is corrected: a route to a part of a
+network did not say that its host has equal entries for that part.
 
 ## Limits
 

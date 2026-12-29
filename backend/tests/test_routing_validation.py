@@ -9,6 +9,7 @@ import subprocess
 import sys
 from collections import Counter
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from random import Random
 from typing import Any
@@ -108,10 +109,6 @@ def test_whether_a_place_is_certain_is_compared() -> None:
 # --- the differences that were left as they are ------------------------------------
 
 KNOWN = {
-    compare.EQUAL_ENTRIES: Records(
-        {"me": "me"}, {"far": "10.1.0.0/24", "near": "10.3.0.0/24"}, [Interface("i", "me", "near", "10.3.0.5", "eth0")], [],
-        [Entry("a", "me", "10.1.0.0/25", gateway="10.3.0.1", network="far"), Entry("b", "me", "10.1.0.0/25", gateway="10.3.0.9")],
-    ),
     compare.NO_NETWORK: Records(
         {"me": "me", "exit": "exit", "far": "far"}, {"deep": "10.9.0.0/24"},
         [Interface("i", "exit", "deep", "10.9.0.1"), Interface("j", "far", "deep", "10.9.0.5"), Interface("k", "far", None, "10.9.0.5")],
@@ -129,6 +126,29 @@ def test_a_known_difference_is_still_there(kind: str) -> None:
         comparison.from_host("me")
         found |= {difference.kind for difference in comparison.found}
     assert found == {kind}
+
+
+#: Accepted as a difference until the engine was corrected: two equal entries for a part of a network.
+EQUAL_ENTRIES = Records(
+    {"me": "me"}, {"far": "10.1.0.0/24", "near": "10.3.0.0/24"}, [Interface("i", "me", "near", "10.3.0.5", "eth0")], [],
+    [Entry("a", "me", "10.1.0.0/25", gateway="10.3.0.1", network="far"), Entry("b", "me", "10.1.0.0/25", gateway="10.3.0.9")],
+)  # fmt: skip
+
+
+def _equal_entries() -> list[compare.Difference]:
+    comparison = compare.Comparison(EQUAL_ENTRIES, Random(1), AskedEngine)
+    comparison.from_host("me")
+    return comparison.found
+
+
+def test_equal_entries_for_a_part_are_no_longer_a_difference(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _equal_entries() == []
+    # The random networks that showed it.
+    assert check(1, 1443, AskedEngine).differences == check(3, 297, AskedEngine).differences == []
+    # Should it come back, it is a new difference like any other, and fails a run.
+    _equal_entries_for_a_part_unsaid(monkeypatch)
+    kinds = {found.kind for found in _equal_entries()}
+    assert kinds == {"route to network by itself"} and not kinds & set(compare.KNOWN)
 
 
 # --- finds the faults the old engine had ---------------------------------------------
@@ -205,6 +225,18 @@ def _doubt_costs_little(patch: pytest.MonkeyPatch) -> None:
     patch.setattr(engine, "_doubtful", lambda path: sum(move.cost for move in path) % step != 0)
 
 
+def _equal_entries_for_a_part_unsaid(patch: pytest.MonkeyPatch) -> None:
+    routed = explore.Explorer._routed
+
+    def faulty(self: Any, *asked: Any) -> Any:
+        for move in routed(self, *asked):
+            if move.part and any("equal ways" in doubt for doubt in move.doubts):
+                move = replace(move, doubts=move.doubts[1:], cost=move.cost - explore._INFERRED)
+            yield move
+
+    patch.setattr(explore.Explorer, "_routed", faulty)
+
+
 #: What the old engine did, put back into the present one, and a network of the
 #: first seed that comes shortly before the first to show it, to save time.
 FAULTS: dict[str, tuple[Callable[[pytest.MonkeyPatch], None], int]] = {
@@ -215,6 +247,7 @@ FAULTS: dict[str, tuple[Callable[[pytest.MonkeyPatch], None], int]] = {
     "7: a host is passed only once": (_each_host_only_once, 150),
     "8: doubt does not come last": (_doubt_costs_little, 0),
     "an old address of a pivot counts as current": (_own_addresses_never_old, 450),
+    "equal entries for a part are not said": (_equal_entries_for_a_part_unsaid, 1440),
 }
 
 

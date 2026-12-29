@@ -81,7 +81,7 @@ Every suite runs in its own Compose project with an in-memory database, on a
 network the development database is not part of.
 
 ```bash
-# Backend: 731 tests, then types and lint
+# Backend: 740 tests, then types and lint
 docker compose -f infrastructure/docker/docker-compose.test.yml run --rm --build tests
 docker compose -f infrastructure/docker/docker-compose.test.yml run --rm tests sh -c "mypy app routing_validation && ruff check ."
 

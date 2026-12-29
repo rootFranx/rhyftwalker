@@ -3,6 +3,7 @@ routes that were missed. The numbers are those of its findings.
 """
 import pytest
 
+from app.schemas.route import ExplainedRoute
 from tests.lab import Lab, ago, branch_office, codes, hosts, tunnels
 
 # --- 1. one transport protocol, all the way ----------------------------------------
@@ -497,3 +498,97 @@ def test_a_gateway_recorded_twice_is_as_good_as_its_current_record() -> None:
     lab.host("target", far="10.9.0.5")
     lab.route("operator", "10.9.0.0/24", via="10.1.0.1", network="far")
     assert lab.outcome("operator", "target") == "reachable"
+
+
+# --- equal entries for a part of a network ---------------------------------------------------------------
+
+
+def split_office(*, wide: bool = False, metrics: tuple[int | None, int | None] = (None, None)) -> Lab:
+    """The operator sends the lower half of a network to two gateways. What the second leads to is unknown."""
+    lab = Lab()
+    lab.net("home", "10.3.0.0/24")
+    lab.net("office", "10.1.0.0/24")
+    lab.host("operator", home="10.3.0.5")
+    lab.host("low", office="10.1.0.9")
+    lab.host("high", office="10.1.0.200")
+    lab.route("operator", "10.1.0.0/25", via="10.3.0.1", network="office", metric=metrics[0])
+    lab.route("operator", "10.1.0.0/25", via="10.3.0.9", metric=metrics[1])
+    if wide:
+        lab.route("operator", "10.1.0.0/24", via="10.3.0.2", network="office")
+    return lab
+
+
+EQUAL_HALF = (
+    "operator has 2 equal ways to send 10.1.0.0/25: its route 10.1.0.0/25 via 10.3.0.1 and "
+    "its route 10.1.0.0/25 via 10.3.0.9. Which one it uses is not recorded."
+)
+
+
+def doubts(route: ExplainedRoute) -> list[str]:
+    return [doubt for step in route.steps for doubt in step.doubts]
+
+
+def test_a_route_to_a_part_of_a_network_names_the_equal_entries_for_it() -> None:
+    lab = split_office()
+    found = lab.ask("operator", "office")
+    [route] = found.routes
+    assert doubts(route) == [EQUAL_HALF]
+    assert found.outcome == route.outcome == lab.reach("operator")["office"] == "uncertain"
+    # Still said to be a part only, and to which.
+    assert any("Covers only part of the network" in said for step in route.steps for said in step.restrictions)
+
+
+def test_equal_entries_are_said_in_the_same_words_for_a_host_in_that_part() -> None:
+    lab = split_office()
+    reach = lab.reach("operator")
+    found = lab.ask("operator", "low")
+    assert doubts(found.routes[0]) == [EQUAL_HALF.replace("send 10.1.0.0/25", "send 10.1.0.9")]
+    assert found.outcome == reach["low"] == "uncertain"
+    assert lab.outcome("operator", "high") == reach["high"] == "unreachable"
+
+
+def test_equal_entries_for_a_part_leave_the_rest_of_the_network_alone() -> None:
+    lab = split_office(wide=True)
+    found, reach = lab.ask("operator", "office"), lab.reach("operator")
+    assert found.outcome == reach["office"] == "uncertain"
+    certain, doubtful = found.routes
+    assert doubts(certain) == [] and certain.steps[0].route_id == "operator>10.1.0.0/24>10.3.0.2"
+    assert doubts(doubtful) == [EQUAL_HALF]
+    assert (reach["low"], reach["high"]) == ("uncertain", "reachable")
+    assert doubts(lab.ask("operator", "high").routes[0]) == []
+
+
+@pytest.mark.parametrize(("metrics", "outcome"), [((10, 20), "partial"), ((20, 10), "unreachable")])
+def test_a_metric_that_decides_for_a_part_leaves_no_doubt(metrics: tuple[int, int], outcome: str) -> None:
+    lab = split_office(metrics=metrics)
+    found = lab.ask("operator", "office")
+    assert found.outcome == lab.reach("operator")["office"] == outcome
+    assert [doubts(route) for route in found.routes] == ([[]] if outcome == "partial" else [])
+
+
+def test_entries_for_different_parts_do_not_compete() -> None:
+    lab = split_office()
+    lab.entries.pop()
+    lab.route("operator", "10.1.0.128/25", via="10.3.0.9", network="office")
+    found = lab.ask("operator", "office")
+    assert found.outcome == lab.reach("operator")["office"] == "reachable"
+    assert [doubts(route) for route in found.routes] == [[], []]
+
+
+def test_equal_entries_for_a_part_that_both_lead_there_are_two_routes_in_doubt() -> None:
+    lab = split_office()
+    lab.entries.pop()
+    lab.route("operator", "10.1.0.0/25", via="10.3.0.9", network="office")
+    found = lab.ask("operator", "office")
+    assert len(found.routes) == 2
+    assert [doubts(route) for route in found.routes] == [[EQUAL_HALF], [EQUAL_HALF]]
+    assert found.outcome == lab.reach("operator")["office"] == "uncertain"
+
+
+def test_equal_entries_for_a_part_are_noticed_further_along() -> None:
+    lab = split_office()
+    lab.host("start", home="10.3.0.77")
+    lab.tunnel("s", "start", "operator", port=1080)
+    [route] = [r for r in lab.ask("start", "office").routes if "s" in tunnels(r)]
+    assert doubts(route) == [EQUAL_HALF]
+    assert lab.outcome("start", "office") == lab.reach("start")["office"] == "uncertain"

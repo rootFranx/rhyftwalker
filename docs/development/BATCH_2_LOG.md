@@ -68,8 +68,9 @@ between two networks for one gateway, detours listed as routes of their own, and
 the wrong port named at the end of a chain.
 
 The simulator is now part of the repository, rewritten to interpret every record
-by itself: `docs/routing-validation.md`. It found two more small differences,
-which are listed there and not corrected.
+by itself: `docs/routing-validation.md`. It found two more small differences.
+One is corrected: a route to a part of a network now names the equal entries its
+host has for that part. The other is listed there and left as it is.
 
 `/routes/reach` has one new field, `certain`. There is no migration.
 
