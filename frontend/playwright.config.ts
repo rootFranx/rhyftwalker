@@ -3,6 +3,8 @@ import { signedIn } from "./e2e/session";
 
 const hostRules = process.env.E2E_HOST_RULES;
 const network = hostRules ? [`--host-resolver-rules=${hostRules}`] : [];
+/** WebGL without a graphics card. */
+const software = [...network, "--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
 
 export default defineConfig({
   testDir: "./e2e",
@@ -22,8 +24,8 @@ export default defineConfig({
   projects: [
     {
       name: "webgl",
-      testIgnore: /no-webgl|hostile/,
-      use: { launchOptions: { args: [...network, "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } },
+      testIgnore: /no-webgl|hostile|large/,
+      use: { launchOptions: { args: software } },
     },
     {
       // Recent Chromium refuses some requests to this machine by itself. Other
@@ -37,6 +39,15 @@ export default defineConfig({
       name: "no-webgl",
       testMatch: /no-webgl/,
       use: { launchOptions: { args: [...network, "--disable-3d-apis"] } },
+    },
+    {
+      // Drawing 2,000 hosts without a graphics card takes most of the processor, which
+      // delays whatever runs beside it. So these start once all others are done, one at a time.
+      name: "large-topology",
+      testMatch: /large/,
+      dependencies: ["webgl", "hostile", "no-webgl"],
+      workers: 1,
+      use: { launchOptions: { args: software } },
     },
   ],
 });

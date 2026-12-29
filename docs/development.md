@@ -16,6 +16,12 @@ the development database is not part of.
 
 ## Browser suite
 
+It has two stages. The 2,000-host tests (`large-topology` in the report) start once
+all others are done and run one at a time, because without a graphics card they
+take most of the processor and would delay the tests of live updates. If another
+test fails they do not run, and the report says so. To run only them, add
+`npx playwright test --project=large-topology --no-deps` to the command.
+
 Its screenshots are left in `frontend/test-results/shots`, which Git ignores. The
 pictures in `docs/images` were taken in the same environment, with made-up
 records. Never replace them with a view of a real engagement.
