@@ -59,11 +59,13 @@ def _events(session: Session, records: Records) -> list[Row]:
     return rows
 
 
-def _alerts(records: Records) -> list[Row]:
+def _alerts(records: Records, leave: frozenset[LeaveOut]) -> list[Row]:
     rows = [read_alert(alert).model_dump(mode="json") for alert in records.alerts]
     for row in rows:
         if row["kind"] == AlertKind.TOOL_SILENT.value:
             row["detail"].pop("error", None)
+        if LeaveOut.EVIDENCE in leave:
+            row["detail"].pop("items", None)  # Tells disagreements apart by what was reported.
     return rows
 
 
@@ -91,7 +93,7 @@ def as_json(session: Session, operation: Operation, leave: frozenset[LeaveOut]) 
         "tunnels": _dump(TunnelRead, records.tunnels.values()),
         "routing_entries": _references(records, _dump(RoutingEntryRead, records.routes.values())),
         "dependencies": _dump(DependencyRead, records.dependencies),
-        "alerts": _alerts(records),
+        "alerts": _alerts(records, leave),
         "scan_ranges": _dump(ScopeRead, records.scan_ranges),
         "scans": _dump(JobRead, records.scans),
         "tools": tools,
@@ -114,7 +116,8 @@ def as_json(session: Session, operation: Operation, leave: frozenset[LeaveOut]) 
         "rejected_records": records.rejected,
         "counts": {name: len(items) for name, items in content.items() if isinstance(items, list)},
     }
-    return {**head, **scrub(content, leave)}
+    # One by one: a list may have the name of a field that is left out, as the notes do.
+    return {**head, **{name: scrub(items, leave) for name, items in content.items()}}
 
 
 # -- tables ------------------------------------------------------------------

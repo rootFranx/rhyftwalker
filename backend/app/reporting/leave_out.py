@@ -35,8 +35,12 @@ _FIELDS = {
 #: Where a tool is reached and which file holds its secret. No export has a use for them.
 CONNECTION = {"config", "url", "username", "password_file", "log_file"}
 _GONE = "[left out]"
-_MAC = re.compile(r"(?<![0-9A-Fa-f:-])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:-])")
-#: What stands beside the name of a field in a disagreement about it.
+#: As 00:50:56:ab:cd:ef or 00-50-56-ab-cd-ef, and as 0050.56ab.cdef, which switches print.
+_MAC = re.compile(
+    r"(?<![0-9A-Fa-f:-])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:-])"
+    r"|(?<![0-9A-Fa-f.])(?:[0-9A-Fa-f]{4}\.){2}[0-9A-Fa-f]{4}(?!\.?[0-9A-Fa-f])"
+)
+#: What stands beside the name of a field in a disagreement about it. Raw evidence, whatever the field.
 _VALUES = {"recorded", "reported", "previous", "value"}
 
 
@@ -47,13 +51,14 @@ def without_macs(text: str) -> str:
 def scrub(value: Any, leave: frozenset[LeaveOut]) -> Any:
     """A copy without the fields that are to be left out, however deep they are."""
     fields = CONNECTION.union(*(_FIELDS.get(item, set()) for item in leave))
-    return _scrub(value, fields, LeaveOut.MAC in leave)
+    return _scrub(value, fields, leave)
 
 
-def _scrub(value: Any, fields: set[str], macs: bool) -> Any:
+def _scrub(value: Any, fields: set[str], leave: frozenset[LeaveOut]) -> Any:
     if isinstance(value, dict):
-        hidden = fields | _VALUES if value.get("field") in fields else fields
-        return {key: _scrub(item, fields, macs) for key, item in value.items() if key not in hidden}
+        about = value.get("field")
+        hidden = fields | _VALUES if about in fields or (about and LeaveOut.EVIDENCE in leave) else fields
+        return {key: _scrub(item, fields, leave) for key, item in value.items() if key not in hidden}
     if isinstance(value, list):
-        return [_scrub(item, fields, macs) for item in value]
-    return without_macs(value) if macs and isinstance(value, str) else value
+        return [_scrub(item, fields, leave) for item in value]
+    return without_macs(value) if LeaveOut.MAC in leave and isinstance(value, str) else value

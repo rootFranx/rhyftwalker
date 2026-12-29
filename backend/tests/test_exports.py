@@ -12,6 +12,7 @@ from xml.etree import ElementTree
 import pytest
 from sqlalchemy import func, select
 
+from app.alerts.service import evaluate
 from app.ingest.reconcile import reconcile
 from app.ingest.records import ObservedHost, ObservedInterface, Snapshot, Source
 from app.models import Event, Integration, IntegrationKind, SourceKind, Tunnel, TunnelState
@@ -195,9 +196,32 @@ def test_everything_can_be_left_out_at_once(api, lab):
 def test_a_mac_address_is_also_removed_from_old_values_and_free_text(api, lab):
     api.post("/notes", entity_type="host", entity_id=lab.vault, body=f"Its card is {MAC.upper()}")
     api.post("/notes", entity_type="host", entity_id=lab.vault, body="or 00-50-56-AB-CD-EF")
+    api.post("/notes", entity_type="host", entity_id=lab.vault, body="The switch prints 0050.56AB.cdef. Build 1.2024.1001.2000 stays")
     text = (fetch(api, "/export", "mac").text + fetch(api, "/report", "mac").text + fetch(api, "/export/notes.csv", "mac").text).lower()
-    assert MAC not in text and "00-50-56-ab-cd-ef" not in text
+    assert MAC not in text and "00-50-56-ab-cd-ef" not in text and "0050.56ab.cdef" not in text
+    assert "1.2024.1001.2000" in text
     assert "its card is [left out]" in text
+
+
+def test_leaving_out_the_client_keeps_the_notes_of_operators(api, lab):
+    data = fetch(api, "/export", "client").json()
+    assert data["notes"] == api.get("/notes")
+    assert "notes" not in data["operation"]
+
+
+def test_every_list_that_is_counted_is_there(api, lab):
+    for what in LeaveOut:
+        data = fetch(api, "/export", what.value).json()
+        assert data["counts"] == {name: len(data[name]) for name in data["counts"]}, what
+
+
+def test_what_sources_disagree_on_is_left_out_with_the_evidence(api, lab, db_session):
+    host = api.host("mail", ip_address="10.0.0.30", network_id=lab.lan)
+    scan(db_session, api, lab.lan, "10.0.0.30", hostname="other-name")
+    evaluate(db_session, uuid.UUID(api.operation))
+    assert any(alert["subject_id"] == host and alert["kind"] == "conflict" for alert in fetch(api, "/export").json()["alerts"])
+    assert "other-name" in fetch(api, "/export").text
+    assert "other-name" not in fetch(api, "/export", "evidence").text + fetch(api, "/report", "evidence").text
 
 
 def test_a_field_left_out_is_absent_and_not_blank(api, lab):
