@@ -5,12 +5,11 @@ can run commands in its containers is the operator.
 
 ## Reporting a vulnerability
 
-Report it privately on GitHub: open the repository's security tab and choose
-**Report a vulnerability**. Only the maintainers can see the report. Please do not
-describe the problem in an issue, a pull request or a discussion.
-
-If that button is not there, open an issue that only asks for a private way to get
-in touch, without any details.
+Report it privately on GitHub:
+[open a private report](https://github.com/rootFranx/rhyftwalker/security/advisories/new),
+or go to the repository's security tab and choose **Report a vulnerability**. This
+needs a GitHub account. Only you and the maintainers can see the report. Please do not
+mention the problem in an issue, a pull request or a discussion.
 
 A useful report has:
 
