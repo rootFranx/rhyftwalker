@@ -7,18 +7,14 @@ export let lab = createLab();
 /** Every write the interface sent, in order. */
 export let writes: { method: string; path: string; body: unknown }[] = [];
 
+/** Every question about a route, in order. */
+export let traces: string[] = [];
+
 export function resetLab() {
+  traces = [];
   lab = createLab();
   writes = [];
 }
-
-const hop = (tunnel_id: string, source_host_id: string, target_host_id: string) => ({
-  tunnel_id,
-  source_host_id,
-  target_host_id,
-  state: "connected",
-  cost: 1,
-});
 
 async function record(request: Request) {
   const body: unknown = await request.json();
@@ -46,21 +42,24 @@ export const server = setupServer(
   http.get(`${API}/dependencies/:id/impact`, ({ params }) =>
     HttpResponse.json({ tunnel_id: params.id, impacted_tunnel_ids: params.id === "t1" ? ["t3"] : [] }),
   ),
-  http.get(`${API}/routes/reachable`, ({ request }) =>
-    HttpResponse.json({
-      source_host_id: new URL(request.url).searchParams.get("source_host_id"),
-      reachable_host_ids: ["operator", "pivot", "db"],
-    }),
-  ),
-  http.get(`${API}/routes/alternatives`, () =>
-    HttpResponse.json({
-      reachable: true,
-      detail: null,
-      alternatives: [
-        { nodes: ["operator", "pivot", "db"], hops: [hop("t1", "operator", "pivot"), hop("t3", "pivot", "db")], total_cost: 2 },
+  http.get(`${API}/routes/reach`, () => {
+    const item = (id: string, outcome: string, extra = {}) => ({
+      id, outcome, certain: outcome === "reachable", basis: "configured", freshness: "undated", as_of: null, tunnel_ids: [], ports: [], ...extra,
+    });
+    return HttpResponse.json({
+      source: { type: "host", id: "operator", name: "operator" },
+      hosts: [
+        item("operator", "reachable"),
+        item("pivot", "reachable", { tunnel_ids: ["t1"] }),
+        item("db", "port_only", { certain: true, tunnel_ids: ["t1"], ports: ["tcp/443"] }),
       ],
-    }),
-  ),
+      networks: [item("n1", "uncertain", { tunnel_ids: ["t1"] }), item("n2", "unreachable", { basis: null, freshness: null })],
+    });
+  }),
+  http.get(`${API}/routes/trace`, ({ request }) => {
+    traces.push(new URL(request.url).searchParams.toString());
+    return HttpResponse.json(lab.trace);
+  }),
   http.get(`${API}/routes/single-points-of-failure`, () =>
     HttpResponse.json({
       source_host_id: "operator",

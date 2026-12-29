@@ -4,7 +4,8 @@ Network pivoting intelligence & operations platform for authorized
 red-team engagements and isolated lab exercises. See
 `docs/architecture/architecture-review.md` for the Phase 0 architecture
 review, `docs/api/endpoints.md` for the full current API reference,
-`docs/integrations.md` for connecting Ligolo-ng and Chisel, and
+`docs/integrations.md` for connecting Ligolo-ng and Chisel,
+`docs/routing.md` for how routes are worked out and how far to trust them, and
 `docs/development/PHASE_1_LOG.md` through `PHASE_5_LOG.md` for what each phase actually delivered (and what it could not verify in
 its build environment).
 
@@ -24,6 +25,11 @@ Phase 5 of 10 implemented. What that means concretely:
   ranges you authorise; review of everything found before it counts as
   confirmed; and evidence kept per source. See
   `docs/development/PHASE_5_LOG.md`.
+- **Route intelligence:** routes between hosts and networks through
+  interfaces, routing tables and tunnels, limited to what each tunnel can
+  carry; overlapping ranges kept apart; every step with its evidence; and the
+  reason when there is no route. Worked out from records, not tested on the
+  network. See `docs/routing.md`.
 - **Tool adapters:** the Ligolo-ng adapter has been run against the real
   v0.9.3 proxy and agents in an isolated lab. The Chisel adapter has only been
   tested with mocked replies and is not verified against a real server. See `docs/integrations.md`.
@@ -75,9 +81,12 @@ Every suite runs in its own Compose project with an in-memory database, on a
 network the development database is not part of.
 
 ```bash
-# Backend: 550 tests, then types and lint
+# Backend: 740 tests, then types and lint
 docker compose -f infrastructure/docker/docker-compose.test.yml run --rm --build tests
-docker compose -f infrastructure/docker/docker-compose.test.yml run --rm tests sh -c "mypy app && ruff check ."
+docker compose -f infrastructure/docker/docker-compose.test.yml run --rm tests sh -c "mypy app routing_validation && ruff check ."
+
+# Route engine against an independent simulator, 1 to 2 minutes: docs/routing-validation.md
+docker compose -f infrastructure/docker/docker-compose.test.yml run --rm --no-deps tests python -m routing_validation
 
 # Interface: types, lint, unit tests
 docker build --target source -t rhyftwalker-frontend-source frontend

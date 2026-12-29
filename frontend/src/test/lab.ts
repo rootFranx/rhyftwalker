@@ -1,4 +1,7 @@
 import type {
+  ExplainedRoute,
+  RouteStep,
+  RouteTrace,
   DeletedOperation,
   Dependency,
   DiscoveryJob,
@@ -73,6 +76,8 @@ export const tunnel = (id: string, source: string, target: string | null, state:
   last_verified_at: null,
   listener_port: 1080,
   listener_protocol: "tcp",
+  listener_address: "127.0.0.1",
+  forwards_to: null,
   ...MANUAL,
   evidence_source: "chisel log",
   created_at: AT,
@@ -191,6 +196,7 @@ export function createLab() {
     integrations: [] as Integration[],
     deleted: [] as DeletedOperation[],
     files: ["chisel.log", "ligolo-password"],
+    trace: trace(),
     events: [
       event(2, "tunnel_state_reported", {
         tunnel_id: "t1",
@@ -200,6 +206,78 @@ export function createLab() {
         current_state_at_report_time: "connected",
       }),
       event(1, "host_added", { host_id: "pivot", hostname: "pivot" }),
+    ],
+  };
+}
+
+const step = (kind: RouteStep["kind"], origin: string, to: string, extra: Partial<RouteStep>): RouteStep => {
+  const place = (id: string) => ({ type: /^n\d/.test(id) ? ("network" as const) : ("host" as const), id, name: id });
+  return {
+    kind,
+    origin: place(origin),
+    to: place(to),
+    summary: `${origin} leads to ${to}.`,
+    network_id: null,
+    tunnel_id: null,
+    route_id: null,
+    interface_ids: [],
+    capability: null,
+    tunnel_state: null,
+    basis: "configured",
+    freshness: "undated",
+    as_of: AT,
+    evidence: [],
+    restrictions: [],
+    assumptions: [],
+    doubts: [],
+    blocked: null,
+    ...extra,
+  };
+};
+
+export const explained = (key: string, tunnels: string[], extra: Partial<ExplainedRoute> = {}): ExplainedRoute => ({
+  key,
+  outcome: "reachable",
+  basis: "configured",
+  freshness: "undated",
+  as_of: AT,
+  carries: "TCP connections only",
+  port: null,
+  steps: [
+    step("tunnel", "operator", "pivot", {
+      tunnel_id: tunnels[0],
+      capability: "proxy",
+      tunnel_state: "connected",
+      restrictions: ["TCP only."],
+      evidence: [
+        { type: "tunnel", id: tunnels[0], label: `tunnel ${tunnels[0]}`, source: "chisel log", basis: "configured", freshness: "current", as_of: AT },
+      ],
+    }),
+    step("attached", "pivot", "n1", { network_id: "n1", interface_ids: ["i1"] }),
+    step("delivery", "n1", "db", { network_id: "n1", interface_ids: ["i2"] }),
+  ],
+  ...extra,
+});
+
+/** operator to db by t1, with t2 beside it out of order. */
+export function trace(): RouteTrace {
+  const broken = explained("r2", ["t2"], { outcome: "unreachable" });
+  broken.steps[0] = {
+    ...broken.steps[0],
+    blocked: { code: "tunnel_disconnected", message: "The second tunnel is disconnected.", remedy: "Bring it back up.", refs: [] },
+  };
+  return {
+    source: { type: "host", id: "operator", name: "operator" },
+    destination: "host:db",
+    port: null,
+    protocol: "tcp",
+    ambiguous: false,
+    detail: null,
+    interpretations: [
+      {
+        label: "db", host_id: "db", network_id: null, address: null, outcome: "reachable",
+        summary: "The records give a complete route in 3 steps.", routes: [explained("r1", ["t1"])], unavailable: [broken], reasons: [],
+      },
     ],
   };
 }

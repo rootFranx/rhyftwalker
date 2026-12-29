@@ -28,7 +28,8 @@ CONFIRMABLE: dict[type, tuple[str, ...]] = {
     Host: ("hostname", "primary_role"),
     Network: ("label",),
     NetworkInterface: ("network_id", "interface_name", "mac_address"),
-    Tunnel: ("source_host_id", "target_host_id", "tunnel_type", "listener_port", "listener_protocol"),
+    Tunnel: ("source_host_id", "target_host_id", "tunnel_type", "listener_port", "listener_protocol",
+             "listener_address", "forwards_to"),  # fmt: skip
     RoutingEntry: ("gateway", "interface_name", "metric", "network_id", "tunnel_id"),
 }
 

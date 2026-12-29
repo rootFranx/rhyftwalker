@@ -1,9 +1,7 @@
 """Dependency-impact analysis over the tunnel-to-tunnel DEPENDS_ON
 graph (Section 8: reverse-BFS dependency traversal, answering "what
 else breaks if this tunnel fails"). Operates on the graph
-app.graph.dependency_graph.build_dependency_graph produces -- a
-different graph, with different nodes, from the host-connectivity one
-app.intelligence.route_engine and app.intelligence.spof use.
+app.graph.dependency_graph.build_dependency_graph produces.
 """
 import networkx as nx
 

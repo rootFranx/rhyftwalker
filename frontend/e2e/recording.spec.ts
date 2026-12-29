@@ -61,5 +61,7 @@ test("an operation can be built from nothing in the interface", async ({ page, e
 
   await page.getByRole("link", { name: "Overview" }).click();
   await expect(page.getByText("3 hosts, 1 network, 2 tunnels and 1 dependency recorded")).toBeVisible();
-  await expect(page.getByText("2 of 2 other hosts")).toBeVisible();
+  // Nobody reported on the second tunnel, so the host behind it is not counted as reached.
+  await expect(page.getByText("1 of 2 other hosts")).toBeVisible();
+  await expect(page.getByText("Uncertain: 1")).toBeVisible();
 });

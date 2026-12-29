@@ -277,6 +277,23 @@ RECORDED_LISTENERS = """[{"ListenerID": 0, "AgentID": 1, "Agent": "root@edge-age
   "ListenerAddr": "0.0.0.0:4444", "RedirectAddr": "127.0.0.1:8080", "Online": true}]"""
 
 
+def test_ligolo_routes_reach_the_hosts_behind_its_agent(ligolo_lab) -> None:
+    ligolo_lab.poll()
+    api = ligolo_lab.api
+    [network] = api.get("/networks")
+    server = api.host("files")
+    api.post("/network-interfaces", host_id=server, network_id=network["id"], ip_address="10.0.0.9")
+    found = outcome(api, ligolo_lab.home, f"host:{server}")
+    assert (found["outcome"], found["routes"][0]["carries"]) == ("reachable", "Any traffic")
+    # Ligolo said so a moment ago. The operator typed in the address.
+    steps = found["routes"][0]["steps"]
+    assert steps[0]["evidence"][0]["basis"] == "verified"
+    assert (steps[-1]["basis"], found["routes"][0]["basis"]) == ("configured", "configured")
+    ligolo_lab.tool.agents["1"]["Running"] = False
+    ligolo_lab.poll()
+    assert outcome(api, ligolo_lab.home, f"host:{server}")["outcome"] in ("uncertain", "unreachable")
+
+
 def test_ligolo_answers_recorded_from_a_real_proxy(ligolo_lab) -> None:
     tool = ligolo_lab.tool
     # Just joined: nothing started, no TUN interface, no listener.
@@ -417,6 +434,28 @@ def test_chisel_remotes_become_directed_tunnels(chisel_lab, chisel_log) -> None:
     assert tunnels[5353]["listener_protocol"] == "udp"
     # The address may be a NAT gateway, so it is not claimed as an interface.
     assert chisel_lab.api.get("/network-interfaces") == []
+    # Where each listens and leads. A proxy leads wherever it is asked to.
+    assert (tunnels[2222]["listener_address"], tunnels[2222]["forwards_to"]) == ("0.0.0.0", "10.0.0.9:22")
+    assert (tunnels[1080]["forwards_to"], tunnels[5353]["forwards_to"]) == (None, "1.1.1.1:53/udp")
+
+
+def outcome(api: Api, source: str, destination: str, **options) -> dict:
+    [found] = api.get("/routes/trace", source=f"host:{source}", destination=destination, **options)["interpretations"]
+    return found
+
+
+def test_a_chisel_forward_reaches_one_port_behind_its_client(chisel_lab, chisel_log) -> None:
+    chisel_log.write_text(CHISEL_START + opened(1, "R:127.0.0.1:2222:10.0.0.9:22"))
+    chisel_lab.poll()
+    api = chisel_lab.api
+    network = api.network("10.0.0.0/24")
+    client = chisel_lab.hosts()["Chisel client 198.51.100.4"]["id"]
+    api.post("/network-interfaces", host_id=client, network_id=network, ip_address="10.0.0.5")
+    server = api.host("files")
+    api.post("/network-interfaces", host_id=server, network_id=network, ip_address="10.0.0.9")
+    found = outcome(api, chisel_lab.home, f"host:{server}")
+    assert (found["outcome"], found["routes"][0]["port"]) == ("port_only", "tcp/22")
+    assert outcome(api, chisel_lab.home, f"network:{network}")["outcome"] == "unreachable"
 
 
 def test_chisel_transitions_and_reconnection(chisel_lab, chisel_log) -> None:

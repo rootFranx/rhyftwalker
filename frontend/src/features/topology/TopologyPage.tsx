@@ -1,10 +1,11 @@
 import { Component, lazy, Suspense, useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { useAlternatives, useImpact, useSinglePointsOfFailure } from "../../api/queries";
+import { useTrace, useWeakPoints } from "../../api/analysis";
+import { useImpact } from "../../api/queries";
 import type { TunnelState } from "../../api/types";
 import { Empty, ErrorNote, Loading, StateMark } from "../../components/common";
 import { HostPicker } from "../../components/form";
-import { impactEmphasis, mergeEmphasis, routeEmphasis, spofEmphasis } from "../../graph/emphasis";
+import { impactEmphasis, mergeEmphasis, routeEmphasis, routeLegs, spofEmphasis } from "../../graph/emphasis";
 import { filterGraph, parseHidden, toggleHidden } from "../../graph/filter";
 import { refKey, type EntityRef } from "../../graph/model";
 import { prefersReducedMotion, webglAvailable, type CanvasHandle } from "../../render/canvas";
@@ -12,6 +13,7 @@ import GraphCanvas2D from "../../render/GraphCanvas2D";
 import { useRecorder } from "../../state/recorder";
 import { useSelection, useViewParams, useWorkspace, useWorkspacePath } from "../../state/workspace";
 import { Inspector } from "../inspector/Inspector";
+import { OutcomeMark, outcomeName, Reasons, Standing, Steps } from "../routes/parts";
 import { FilterMenu } from "./FilterMenu";
 import { Finder } from "./Finder";
 import { News, useChanges } from "./News";
@@ -39,7 +41,7 @@ class CanvasBoundary extends Component<{ onFail: () => void; children: ReactNode
 }
 
 export default function TopologyPage() {
-  const { operation, hosts, graph } = useWorkspace();
+  const { operation, graph } = useWorkspace();
   const [params, update] = useViewParams();
   const [selection, select] = useSelection();
   const open = useRecorder();
@@ -57,18 +59,22 @@ export default function TopologyPage() {
   const to = params.get("to");
   const showSpof = params.get("spof") === "1";
   const showImpact = params.get("impact") === "1";
-  const pathIndex = Number(params.get("path") ?? 0);
+  const port = Number(params.get("port")) || undefined;
+  const protocol = params.get("protocol") === "udp" ? ("udp" as const) : undefined;
 
-  const routes = useAlternatives(operation.id, from, to, 5);
-  const alternatives = from && to && from !== to ? (routes.data?.alternatives ?? []) : [];
-  const route = alternatives[pathIndex] ?? alternatives[0];
+  const trace = useTrace(from, to, { k: 5, port, protocol });
+  const meanings = trace.data?.interpretations ?? [];
+  const meaning = meanings[Number(params.get("as") ?? 0)] ?? meanings[0];
+  // Blocked routes are numbered on their own: they are no alternatives.
+  const choices = [
+    ...(meaning?.routes ?? []).map((item, index) => ({ item, key: String(index), name: `Route ${index + 1}` })),
+    ...(meaning?.unavailable ?? []).map((item, index) => ({ item, key: `x${index}`, name: `Blocked ${index + 1}` })),
+  ];
+  const choice = choices.find(({ key }) => key === (params.get("path") ?? "0")) ?? choices[0];
+  const route = choice?.item;
 
-  const destinations = useMemo(() => {
-    if (!showSpof || !from) return [];
-    return to ? [to] : hosts.map((host) => host.id).filter((id) => id !== from);
-  }, [showSpof, from, to, hosts]);
-  const spof = useSinglePointsOfFailure(operation.id, from, destinations);
-  const spofData = destinations.length > 0 ? spof.data : undefined;
+  const spof = useWeakPoints(showSpof ? from : null, to);
+  const spofData = showSpof && from ? spof.data : undefined;
 
   const selectedTunnel = selection?.type === "tunnel" ? selection.id : null;
   const impact = useImpact(operation.id, showImpact ? selectedTunnel : null);
@@ -84,9 +90,9 @@ export default function TopologyPage() {
     [route, spofData, impactData],
   );
   const flat = useMemo(() => toCanvas2D(shown, selection, emphasis), [shown, selection, emphasis]);
-  const failure = routes.error ?? spof.error ?? impact.error;
+  const failure = trace.error ?? spof.error ?? impact.error;
 
-  const routeLinks = useMemo(() => route?.hops.map((hop) => `tunnel:${hop.tunnel_id}`) ?? [], [route]);
+  const routeLinks = useMemo(() => (route && !route.steps.some((step) => step.blocked) ? routeLegs(route) : []), [route]);
   const find = (ref: EntityRef) => {
     const drawn = [...shown.nodes, ...shown.links].some((item) => refKey(item.ref) === refKey(ref));
     // Asking for something by name outranks having hidden its kind earlier.
@@ -118,26 +124,40 @@ export default function TopologyPage() {
     <div className="flex h-full flex-col lg:flex-row">
       <div className="flex min-h-[22rem] min-w-0 flex-1 flex-col">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-blood/60 px-4 py-2.5">
-          <HostPicker label="From" value={from} exclude={to} placeholder="any host" onChange={(id) => update({ from: id, path: null, spof: id ? params.get("spof") : null })} />
-          <HostPicker label="to" value={to} exclude={from} placeholder="choose to trace a route" onChange={(id) => update({ to: id, path: null })} />
-          {alternatives.length > 0 && (
-            <div role="group" aria-label="Route shown" className="flex gap-1">
-              {alternatives.map((item, index) => (
+          <HostPicker label="From" value={from} exclude={to} networks placeholder="any host" onChange={(id) => update({ from: id, path: null, as: null, spof: id ? params.get("spof") : null })} />
+          <HostPicker label="to" value={to} exclude={from} networks placeholder="choose to trace a route" onChange={(id) => update({ to: id, path: null, as: null, port: null, protocol: null })} />
+          {port && <span className="font-mono text-xs">{protocol ?? "tcp"}/{port}</span>}
+          {meanings.length > 1 && (
+            <label className="flex items-center gap-2">
+              <span className="muted">meaning</span>
+              <select className="field max-w-64" value={String(meanings.indexOf(meaning))} onChange={(e) => update({ as: e.target.value, path: null })}>
+                {meanings.map((item, index) => (
+                  <option key={index} value={index}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {choices.length > 0 && (
+            <div role="group" aria-label="Route shown" className="flex flex-wrap gap-1">
+              {choices.map(({ item, key, name }) => (
                 <button
-                  key={item.nodes.join()}
+                  key={item.key + key}
                   type="button"
                   aria-pressed={item === route}
                   className={`btn px-2 ${item === route ? "border-gold text-gold" : ""}`}
-                  onClick={() => update({ path: String(index) })}
+                  onClick={() => update({ path: key, sel: null })}
                 >
-                  Route {index + 1}, cost {item.total_cost}
+                  <OutcomeMark outcome={item.outcome} label={name} />
                 </button>
               ))}
             </div>
           )}
-          {from && to && routes.data && !routes.data.reachable && <span>No recorded route.</span>}
+          {trace.data?.detail && <span>{trace.data.detail}</span>}
+          {meaning?.routes.length === 0 && <span>No recorded route.</span>}
           <label className={`flex items-center gap-2 ${from ? "" : "opacity-40"}`}>
-            <input type="checkbox" className="size-4 accent-crimson" disabled={!from} checked={showSpof} onChange={(e) => update({ spof: e.target.checked ? "1" : null })} />
+            <input type="checkbox" className="size-4 accent-crimson" disabled={!from || from.startsWith("network:")} checked={showSpof} onChange={(e) => update({ spof: e.target.checked ? "1" : null })} />
             Single points of failure
           </label>
           {showSpof && spofData && (
@@ -150,7 +170,7 @@ export default function TopologyPage() {
             Impact of selected tunnel
           </label>
           {emphasis && (
-            <button type="button" className="btn btn-quiet" onClick={() => update({ from: null, to: null, path: null, spof: null, impact: null })}>
+            <button type="button" className="btn btn-quiet" onClick={() => update({ from: null, to: null, path: null, as: null, port: null, protocol: null, spof: null, impact: null })}>
               Clear analysis
             </button>
           )}
@@ -212,6 +232,27 @@ export default function TopologyPage() {
           </div>
         </div>
       </div>
+      {!selection && meaning && (
+        <aside aria-label="Route" className="max-h-[50%] space-y-4 overflow-y-auto border-t border-blood bg-surface p-5 lg:max-h-none lg:w-[22rem] lg:shrink-0 lg:border-l lg:border-t-0">
+          <h2 className="heading">{choice ? `${choice.name} to ${meaning.label}` : meaning.label}</h2>
+          {route ? (
+            <>
+              <p>
+                <OutcomeMark outcome={route.outcome} label={outcomeName(route.outcome, !route.steps.some((step) => step.doubts.length > 0))} />
+              </p>
+              <p className="muted leading-relaxed">
+                {route.outcome !== "unreachable" && `${route.carries}. `}Weakest evidence: <Standing of={route} />
+              </p>
+              <Steps route={route} />
+            </>
+          ) : (
+            <Reasons reasons={meaning.reasons} />
+          )}
+          <Link className="link inline-block" to={path("routes", { from, to, port: params.get("port"), protocol: params.get("protocol") })}>
+            Compare every route
+          </Link>
+        </aside>
+      )}
       {selection && (
         <aside aria-label="Selected object" className="max-h-[50%] overflow-y-auto border-t border-blood bg-surface p-5 lg:max-h-none lg:w-[22rem] lg:shrink-0 lg:border-l lg:border-t-0">
           <div className="mb-2 flex justify-between">

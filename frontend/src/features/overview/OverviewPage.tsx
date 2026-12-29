@@ -1,12 +1,14 @@
 import { useMemo, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { isActive, useEvents, useJobs, useReachability, useSinglePointsOfFailure } from "../../api/queries";
+import { isActive, useEvents, useJobs } from "../../api/queries";
+import { useReach, useWeakPoints } from "../../api/analysis";
 import type { TunnelState } from "../../api/types";
 import { Empty, ErrorNote, StateGlyph, StateMark, Time } from "../../components/common";
 import { HostPicker } from "../../components/form";
 import { hostName, tunnelEnds, tunnelKind } from "../../graph/names";
 import { STATE_COLOR } from "../../render/palette";
 import { IntegrationMark } from "../discovery/ToolsPanel";
+import { countOf, ReachCounts } from "../routes/reach";
 import { useRecorder } from "../../state/recorder";
 import { useViewParams, useWorkspace, useWorkspacePath } from "../../state/workspace";
 import { describeEvent, namesInLog } from "../events/describe";
@@ -114,18 +116,19 @@ function Attention() {
 }
 
 function Vantage() {
-  const { operation, hosts, hostById, tunnelById } = useWorkspace();
+  const { hosts, hostById, tunnelById } = useWorkspace();
   const [params, update] = useViewParams();
   const path = useWorkspacePath();
   const fallback = hosts.find((host) => host.primary_role === "operator") ?? hosts[0];
   const chosen = params.get("from");
   const from = chosen && hostById.has(chosen) ? chosen : fallback.id;
   const others = useMemo(() => hosts.map((h) => h.id).filter((id) => id !== from), [hosts, from]);
-  const reach = useReachability(operation.id, from);
-  const spof = useSinglePointsOfFailure(operation.id, from, others);
+  const reach = useReach(from);
+  const spof = useWeakPoints(from, null);
 
-  const reachable = new Set(reach.data?.reachable_host_ids);
-  const cutOff = others.filter((id) => !reachable.has(id));
+  const items = reach.data?.hosts.filter((item) => item.id !== from) ?? [];
+  const cutOff = items.filter((item) => item.outcome === "unreachable").map((item) => item.id);
+  const complete = countOf(items, "reachable");
   const weakest = spof.data
     ? [
         ...spof.data.single_point_of_failure_hosts.map((item) => ({
@@ -157,15 +160,16 @@ function Vantage() {
       {reach.data && (
         <div>
           <p className="text-3xl font-medium tracking-tight">
-            {others.length - cutOff.length} of {plural(others.length, "other host")}
+            {complete} of {plural(others.length, "other host")}
           </p>
           <p className="muted mt-1">
             {others.length === 0
               ? "Record more hosts to see what this one reaches."
-              : cutOff.length === 0
-                ? "Every recorded host can be reached."
-                : "Reached through tunnels not reported as disconnected."}
+              : complete === others.length
+                ? "A complete route to every recorded host is on record."
+                : `${complete === 1 ? "has" : "have"} a complete route, by recorded networks, routes and tunnels.`}
           </p>
+          {complete < others.length && <ReachCounts items={items} />}
           {cutOff.length > 0 && (
             <p className="mt-3 leading-relaxed">
               Cut off:{" "}

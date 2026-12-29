@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useReachability } from "../../api/queries";
+import { useReach } from "../../api/analysis";
 import type { Host, HostRole, Tunnel } from "../../api/types";
 import { Empty, ErrorNote, Fact, Facts, StateMark, Time } from "../../components/common";
 import { LastSeen, TrustMark } from "../../components/trust";
 import { hostName, networkName, tunnelKind } from "../../graph/names";
 import { EvidenceList, ReviewBar } from "../evidence/Evidence";
 import { RemoveButton } from "../record/RemoveRecord";
+import { countOf, ReachGroups } from "../routes/reach";
 import { useRecorder } from "../../state/recorder";
 import { useSelection, useWorkspace, useWorkspacePath } from "../../state/workspace";
 
@@ -45,14 +46,14 @@ function TunnelList({ title, tunnels, end }: { title: string; tunnels: Tunnel[];
 }
 
 function Dossier({ host }: { host: Host }) {
-  const { operation, hosts, interfaces, networkById, tunnels, hostById, routes } = useWorkspace();
+  const { hosts, interfaces, networkById, tunnels, routes } = useWorkspace();
   const open = useRecorder();
   const path = useWorkspacePath();
   const [, select] = useSelection();
-  const reach = useReachability(operation.id, host.id);
+  const reach = useReach(host.id);
+  const others = reach.data?.hosts.filter((item) => item.id !== host.id) ?? [];
   const own = interfaces.filter((item) => item.host_id === host.id);
   const table = routes.filter((route) => route.host_id === host.id);
-  const reached = reach.data?.reachable_host_ids.filter((id) => id !== host.id) ?? [];
 
   return (
     <article className="max-w-4xl space-y-9 p-6 lg:p-10">
@@ -193,20 +194,10 @@ function Dossier({ host }: { host: Host }) {
 
       <section aria-labelledby="reaches-heading">
         <h3 id="reaches-heading" className="mb-2 font-medium">
-          Reaches {reach.data ? `${reached.length} of ${hosts.length - 1} other hosts` : ""}
+          {reach.data ? `Complete routes to ${countOf(others, "reachable")} of ${others.length} other hosts` : "Routes to other hosts"}
         </h3>
         {reach.error && <ErrorNote error={reach.error} />}
-        {reached.length > 0 && (
-          <ul className="flex flex-wrap gap-x-5 gap-y-1.5">
-            {reached.map((id) => (
-              <li key={id}>
-                <button type="button" className="link" onClick={() => select({ type: "host", id })}>
-                  {hostName(hostById.get(id))}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+        <ReachGroups items={others} onOpen={(id) => select({ type: "host", id })} />
         {hosts.length > 1 && (
           <Link className="link mt-3 inline-block" to={path("routes", { from: host.id })}>
             Analyse routes from here

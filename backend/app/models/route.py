@@ -1,8 +1,7 @@
 """Route and RouteStep: a materialized path through Tunnels.
 
-Phase 2s route engine (app.intelligence.route_engine) computes shortest
-paths on demand; these tables let a result be persisted later and let an
-operator declare an intended route by hand. Not yet wired to any
+The route engine (app.routing) works routes out on demand; these tables let
+a result be persisted later and let an operator declare an intended route by hand. Not yet wired to any
 persistence code in Phase 2 -- the /routes/analyze endpoint computes and
 returns without writing a Route row; caching a computed route is a small
 Phase 3 addition once alternative-path ranking makes it worthwhile.

@@ -209,6 +209,8 @@ export function TunnelForm({ id, sourceId, onSaved }: FormProps & { id?: string;
   const { operation, tunnelById, hostById } = useWorkspace();
   const hostOptions = useHostOptions();
   const tunnel = id ? tunnelById.get(id) : undefined;
+  const [type, setType] = useState<string>(tunnel?.tunnel_type ?? TUNNEL_TYPES[0]);
+  const single = type === "port_forward" || type === "reverse_tunnel";
   return (
     <RecordForm
       submitLabel={tunnel ? "Save tunnel" : "Record tunnel"}
@@ -219,6 +221,8 @@ export function TunnelForm({ id, sourceId, onSaved }: FormProps & { id?: string;
           target_host_id: text(form, "target_host_id"),
           listener_port: port === null ? null : Number(port),
           listener_protocol: text(form, "listener_protocol"),
+          listener_address: text(form, "listener_address"),
+          forwards_to: text(form, "forwards_to"),
           evidence_source: text(form, "evidence_source"),
         };
         return tunnel
@@ -264,7 +268,7 @@ export function TunnelForm({ id, sourceId, onSaved }: FormProps & { id?: string;
             </Field>
             <Field label="Type">
               {(field) => (
-                <select {...field} name="tunnel_type" className="field">
+                <select {...field} name="tunnel_type" className="field" value={type} onChange={(e) => setType(e.target.value)}>
                   <Options values={TUNNEL_TYPES} />
                 </select>
               )}
@@ -313,6 +317,18 @@ export function TunnelForm({ id, sourceId, onSaved }: FormProps & { id?: string;
           )}
         </Field>
       </div>
+      <Field label="Listener address" hint="127.0.0.1 accepts connections from the source host only, 0.0.0.0 from other machines too.">
+        {(field) => (
+          <input {...field} name="listener_address" className="field font-mono" placeholder="127.0.0.1" maxLength={255} defaultValue={tunnel?.listener_address ?? ""} />
+        )}
+      </Field>
+      {single && (
+        <Field label="Leads to" hint="Address and port as the target host sees them. A route can only use this one port.">
+          {(field) => (
+            <input {...field} name="forwards_to" className="field font-mono" placeholder="10.5.0.20:443" maxLength={255} defaultValue={tunnel?.forwards_to ?? ""} />
+          )}
+        </Field>
+      )}
       <EvidenceField value={tunnel?.evidence_source} />
       {!tunnel && (
         <p className="muted text-xs leading-relaxed">

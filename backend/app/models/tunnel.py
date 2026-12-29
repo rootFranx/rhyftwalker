@@ -79,6 +79,11 @@ class Tunnel(UUIDPrimaryKeyMixin, TimestampMixin, ProvenanceMixin, Base):
     last_verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     listener_port: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     listener_protocol: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    #: Where it accepts connections: 127.0.0.1 for its own machine only.
+    listener_address: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    #: For a single forwarded port, where it comes out as seen from the target
+    #: host, such as 10.5.0.20:443. Empty means nobody has said.
+    forwards_to: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
     operation: Mapped["Operation"] = relationship(back_populates="tunnels")
     source_host: Mapped["Host"] = relationship(foreign_keys=[source_host_id])
