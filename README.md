@@ -251,3 +251,12 @@ and does not show.
 - [Design decisions](docs/design-decisions.md)
 - [Development](docs/development.md): running without Docker, dependencies, test
   database
+
+## Licence
+
+Copyright 2026 rootFranx. Licensed under the [Apache License 2.0](LICENSE).
+
+This covers RHYFTWALKER itself. The libraries, fonts and container images it is built
+with are not part of this repository, belong to their authors and keep their own
+licences. Most are MIT, BSD or Apache-2.0; among the others are psycopg (LGPL-3.0),
+certifi (MPL-2.0) and the IBM Plex fonts (OFL-1.1).
