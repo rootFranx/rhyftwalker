@@ -318,7 +318,13 @@ export class TopologyScene {
     this.surface.map?.dispose();
     for (const material of [this.solid, this.flat, this.floor, this.surface]) material.dispose();
     this.renderer.domElement.removeEventListener("webglcontextlost", this.onLost);
+    // Shapes outlive this scene, and each renderer that drew one waits for it to be
+    // disposed of. Without this none of them would ever be let go. They are sent to the
+    // graphics card again when next drawn.
+    for (const shared of SHARED) shared.dispose();
     this.renderer.dispose();
+    // A browser allows about sixteen contexts and is slow to collect the unused ones.
+    this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
     this.labels.dispose();
   }
@@ -1060,3 +1066,5 @@ const TIER_TINT = color(INFERNO.blood, 0.5);
 const PULSE_RING = new THREE.RingGeometry(0.95, 1, 72);
 const ALARM_RING = new THREE.RingGeometry(0.9, 1, 72);
 const ALARM_MATERIAL = new THREE.MeshBasicMaterial({ color: INFERNO.crimson, transparent: true, side: THREE.DoubleSide, depthWrite: false });
+/** Made once and used by every scene. All sprites have one geometry, which is three.js's own. */
+const SHARED = [...Object.values(SHAPES).map(({ solid }) => solid), DISC, HUB, FLOOR, PORT, ARROW, PULSE_RING, ALARM_RING, ALARM_MATERIAL, new THREE.Sprite().geometry];

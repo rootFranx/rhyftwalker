@@ -17,8 +17,10 @@ export interface CanvasHandle {
 
 export function webglAvailable(): boolean {
   try {
-    const canvas = document.createElement("canvas");
-    return Boolean(canvas.getContext("webgl2"));
+    const context = document.createElement("canvas").getContext("webgl2");
+    // Only asked for to see if there is one. A browser allows about sixteen.
+    context?.getExtension("WEBGL_lose_context")?.loseContext();
+    return Boolean(context);
   } catch {
     return false;
   }

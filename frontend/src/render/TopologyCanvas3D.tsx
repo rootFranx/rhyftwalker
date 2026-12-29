@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Change } from "../graph/changes";
 import { toneOf, type Emphasis, type Leg } from "../graph/emphasis";
 import type { Layout } from "../graph/layout";
@@ -47,7 +47,9 @@ const TopologyCanvas3D = forwardRef<CanvasHandle, Props>(function TopologyCanvas
   latest.current = props;
   const opened = useRef(false);
 
-  useEffect(() => {
+  // A layout effect, because it has to be cleaned up while the canvas is still in the page:
+  // OrbitControls finds the listener it put on the document through it.
+  useLayoutEffect(() => {
     const made = new TopologyScene(
       container.current!,
       {
