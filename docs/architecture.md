@@ -103,7 +103,6 @@ computed when asked for; the answers are not stored.
   describes the model.
 - **Dependencies.** `app/intelligence` finds every tunnel that depends on a given
   one, directly or through others.
-
 - **Reports and exports.** `app/reporting` reads the records once and writes them as
   JSON, CSV or a page. Routes and weak points in a report come from the same engine
   as those on the screen. What is left out is taken out of the data before anything

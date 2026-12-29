@@ -68,4 +68,7 @@ npm run dev
 
 The development server runs on another port, which the API refuses until told.
 Uncomment the two lines for it in `backend/.env` before starting the backend.
+It only listens on 127.0.0.1. Leave it that way and do not start it with `--host`:
+it is a development tool without the protections of the built interface.
+
 Set `RHYFTWALKER_API_DOCS=true` for interactive API documentation at `/docs`.

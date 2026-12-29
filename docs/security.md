@@ -96,5 +96,8 @@ of service.
 - Someone who can read `infrastructure/docker/.env` or run `docker inspect` has the
   database password. Nothing outside Docker can reach the database on Windows
   and macOS. On Linux, local users can reach container addresses.
-- The backend connects as the owner of the database, so the append-only event
-  log guards against mistakes, not against someone who controls the backend.
+- The backend connects as the administrator of the database, so the append-only event
+  log guards against mistakes, not against someone who controls the backend. They
+  could also run commands inside the database container.
+- A backup from someone else. Restoring or verifying one runs what is in it; see
+  [Restore](operations.md#restore).

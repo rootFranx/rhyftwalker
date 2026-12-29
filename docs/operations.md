@@ -50,8 +50,20 @@ modes RHYFTWALKER sets have no effect on Windows. To undo it:
 
 **Linux.** Backup files are created readable by their owner only, user 10001 in
 Docker. `backups/` must be writable by user 10001, and the files in
-`integrations/` readable by it: `sudo chown 10001 backups && chmod 700 backups`.
-Close `.env` as well: `chmod 600 infrastructure/docker/.env`.
+`integrations/` readable by it:
+
+```bash
+sudo chown 10001 backups && sudo chmod 750 backups
+chmod 600 infrastructure/docker/.env
+```
+
+With 750 your own group can still list the folder, which Git needs, but not read the
+backups in it. Reading or copying one takes `sudo`. After putting a password file in
+`integrations/`, give it to that user alone:
+
+```bash
+sudo chown 10001 integrations/ligolo-password && sudo chmod 600 integrations/ligolo-password
+```
 
 ## The database password
 
@@ -103,6 +115,11 @@ COMPOSE stop backend
 COMPOSE run --rm maintenance rhyftwalker restore FILE
 COMPOSE up -d --wait
 ```
+
+**Only restore backups you made yourself.** Restoring runs the SQL in the file as the
+database's administrator, so a prepared file could run commands in the database
+container. The checksum finds damage and not tampering: whoever can change the file
+can change its manifest too. The same goes for `verify`, which also restores.
 
 Restoring never overwrites. It checks the file, backs up the current database,
 restores beside it, compares every table, and only then swaps the two by

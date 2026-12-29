@@ -111,6 +111,7 @@ __pycache__/
 .venv/
 venv/
 *.egg-info/
+build/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
@@ -119,6 +120,7 @@ htmlcov/
 
 # Node and frontend build output
 node_modules/
+.eslintcache
 dist/
 *.tsbuildinfo
 .vite/
@@ -135,4 +137,8 @@ nohup.out
 .idea/
 .vscode/
 .DS_Store
+*.swp
+*~
+*.orig
+*.rej
 Thumbs.db

@@ -158,11 +158,20 @@ Needs Docker with Compose 2.24 or later. Run the commands from the project folde
    cp infrastructure/docker/.env.example infrastructure/docker/.env
    ```
 
-2. On Windows, close the folders with local data to other accounts on the machine:
+2. Close the folders with local data to other accounts on the machine. On Windows:
 
    ```powershell
    powershell -ExecutionPolicy Bypass -File scripts/protect-folders.ps1
    ```
+
+   On Linux, where backups also need this to be written:
+
+   ```bash
+   sudo chown 10001 backups && sudo chmod 750 backups
+   chmod 600 infrastructure/docker/.env
+   ```
+
+   Tool passwords need [one more step](docs/operations.md#who-can-open-the-folders) on Linux.
 
 3. Build and start it. This also creates the database.
 
@@ -204,6 +213,15 @@ permission.
 What is protected, what has been tested and what is not covered is set out in
 [docs/security.md](docs/security.md), together with how to
 [report a vulnerability](docs/security.md#reporting-a-vulnerability).
+
+## Known limitations
+
+- The Chisel integration has only been tested with mocked responses.
+- Routes are conclusions from records. Firewalls, address translation and return
+  routes are not modelled, and no result has been compared with real network traffic.
+- RHYFTWALKER does not test tunnels itself. It repeats what a tool or a person reported.
+- The browser suite runs in Chromium only. Firefox and Safari have not been tested.
+- Nobody else has done a penetration test of it.
 
 ## Testing and validation
 
