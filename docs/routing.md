@@ -14,7 +14,8 @@ each step names the records it rests on.
 | Tunnel | A way from its source to its target, limited by its kind |
 | Dependency | Doubt about a tunnel whose carrier is down |
 
-Rejected records are left out. The code is in `backend/app/routing`.
+Rejected records are left out. The code is in `backend/app/routing`. An
+independent simulator checks it: `docs/routing-validation.md`.
 
 ## Being there, passing through, and being reached
 

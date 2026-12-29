@@ -67,6 +67,10 @@ an old address spoiling a current one on the same network, a silent choice
 between two networks for one gateway, detours listed as routes of their own, and
 the wrong port named at the end of a chain.
 
+The simulator is now part of the repository, rewritten to interpret every record
+by itself: `docs/routing-validation.md`. It found two more small differences,
+which are listed there and not corrected.
+
 `/routes/reach` has one new field, `certain`. There is no migration.
 
 ## Not verified
