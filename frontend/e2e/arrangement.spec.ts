@@ -94,6 +94,15 @@ test("3d: the view opens from where it was last looked at", async ({ page, lab, 
   expect(near(again, turned, 4), JSON.stringify([turned, again])).toBe(true);
 });
 
+test("3d: a canvas that changes size does not count as looking elsewhere", async ({ page, lab, request }) => {
+  await visitCanvas(page, lab, "topology");
+  await settle(page);
+  const { width, height } = page.viewportSize()!;
+  await page.setViewportSize({ width: width - 200, height: height - 60 });
+  await page.waitForTimeout(1_500);
+  expect((await saved(request, lab)).camera).toBeNull();
+});
+
 test("3d: a route is walked step by step and the place of the step is singled out", async ({ page, lab }) => {
   await visitCanvas(page, lab, `topology?from=${lab.hosts.operator}&to=${lab.hosts.dc}`);
   const panel = page.getByRole("complementary", { name: "Route" });

@@ -336,8 +336,12 @@ export class TopologyScene {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     // A side panel took room away. Someone who has not looked elsewhere still wants to see it all.
-    if (this.untouched) this.fit(undefined, undefined, true);
-    else if (this.watched.length) this.show(this.watched, true);
+    if (this.untouched) {
+      const opening = this.atOpening;
+      this.fit(undefined, undefined, true);
+      // Still where it opened, only fitted to another size.
+      this.atOpening = opening;
+    } else if (this.watched.length) this.show(this.watched, true);
     // Drawn at once: resizing clears the canvas, and a frame later is a visible flash.
     this.draw();
   }
