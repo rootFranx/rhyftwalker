@@ -16,7 +16,7 @@ import ipaddress
 import uuid
 from collections import defaultdict
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Optional
 
 from sqlalchemy import func, select, text, update
@@ -62,7 +62,7 @@ def lock_operation(session: Session, operation_id: uuid.UUID) -> None:
 def jsonable(value: Any) -> Any:
     if isinstance(value, enum.Enum):
         return value.value
-    if isinstance(value, datetime):
+    if isinstance(value, (date, datetime)):
         return value.isoformat()
     return str(value) if isinstance(value, uuid.UUID) else value
 
@@ -514,15 +514,35 @@ class _Reconciler:
                 "tunnel_id": tunnel.id if tunnel else None,
             },
             details=item.details,
-            find=lambda: self.session.scalars(
-                select(RoutingEntry).where(
-                    RoutingEntry.host_id == host.id,
-                    RoutingEntry.destination == item.destination,
-                    RoutingEntry.gateway == item.gateway,
-                    RoutingEntry.interface_name == item.interface_name,
-                )
-            ).first(),
+            find=lambda: self._find_declared_route(item, host, tunnel),
         )
+
+    def _find_declared_route(
+        self, item: ObservedRoute, host: Host, tunnel: Optional[Tunnel]
+    ) -> Optional[RoutingEntry]:
+        """The same line recorded already. By hand it may say less, but not anything else."""
+        candidates = self.session.scalars(
+            select(RoutingEntry)
+            .where(RoutingEntry.host_id == host.id, RoutingEntry.destination == item.destination)
+            .order_by(RoutingEntry.created_at, RoutingEntry.id)
+        ).all()
+        reported: dict[str, Any] = {"gateway": item.gateway, "interface_name": item.interface_name}
+        for entry in candidates:
+            if all(getattr(entry, name) == value for name, value in reported.items()):
+                return entry
+        observed = set(
+            self.session.scalars(
+                select(Observation.entity_id).where(Observation.entity_id.in_([entry.id for entry in candidates]))
+            )
+        )
+        reported["tunnel_id"] = tunnel.id if tunnel else None
+        fitting = [
+            entry
+            for entry in candidates
+            if entry.id not in observed
+            and all(getattr(entry, name) in (None, value) for name, value in reported.items())
+        ]
+        return fitting[0] if len(fitting) == 1 else None
 
     def _route_network(
         self, host: Host, item: ObservedRoute, tunnel: Optional[Tunnel]

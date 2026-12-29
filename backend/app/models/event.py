@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Optional
 
-from sqlalchemy import BigInteger, DDL, DateTime, Enum as SAEnum, JSON, String, event, func
+from sqlalchemy import BigInteger, DDL, DateTime, Enum as SAEnum, Index, JSON, String, event, func
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -25,6 +25,7 @@ class EventSource(str, enum.Enum):
 
 class Event(Base):
     __tablename__ = "events"
+    __table_args__ = (Index("ix_events_operation_id_id", "operation_id", "id"),)
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     # Not a foreign key: the log of a deleted operation is kept.

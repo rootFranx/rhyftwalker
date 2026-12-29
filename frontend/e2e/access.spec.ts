@@ -60,7 +60,7 @@ test("a link used up elsewhere does not end the session of the browser that open
   expect(errors.splice(0)).toEqual([expect.stringContaining("401")]);
 });
 
-test("only a person's input is reported as use, not the page refreshing itself", async ({ page, lab }) => {
+test("only a person's input is reported as use, not the page refreshing itself", async ({ page, lab, request: api }) => {
   let refreshes = 0;
   let reports = 0;
   page.on("request", (request) => {
@@ -68,7 +68,13 @@ test("only a person's input is reported as use, not the page refreshing itself",
     else if (request.url().includes("/hosts?")) refreshes++;
   });
   await page.goto(`/operations/${lab.op}/hosts`);
-  await expect.poll(() => refreshes, { timeout: 40_000 }).toBeGreaterThan(2);
+  await expect(page.getByRole("status", { name: "Live updates" })).toHaveText("Live");
+  // Changes made elsewhere make the page read its records again.
+  for (const hostname of ["other-01", "other-02"]) {
+    await api.post(`${API}/hosts`, { data: { operation_id: lab.op, hostname } });
+    await expect(page.getByRole("button", { name: new RegExp(hostname) })).toBeVisible();
+  }
+  expect(refreshes).toBeGreaterThan(2);
   expect(reports).toBe(0);
   await page.getByRole("button", { name: /db-01/ }).click();
   await page.keyboard.press("Tab");

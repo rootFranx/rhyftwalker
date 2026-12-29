@@ -6,10 +6,11 @@ for good, is only possible once archived, and leaves an entry saying so.
 import uuid
 from typing import Any
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, true
 from sqlalchemy.orm import Session
 
 from app.events.bus import record_event
+from app.models.alert import Alert, AlertStatus
 from app.models.dependency import Dependency
 from app.models.discovery import ACTIVE_JOB_STATUSES, DiscoveryJob, DiscoveryScope
 from app.models.event import Event, EventSource
@@ -70,12 +71,12 @@ def set_status(session: Session, operation: Operation, status: OperationStatus) 
 def contents(session: Session, operation_id: uuid.UUID) -> dict[str, int]:
     """How much an operation holds, by kind."""
 
-    def count(model: Any, *via: Any) -> int:
+    def count(model: Any, *via: Any, where: Any = true()) -> int:
         stmt = select(func.count()).select_from(model)
         for target, condition in via:
             stmt = stmt.join(target, condition)
         owner = via[-1][0] if via else model
-        return session.scalar(stmt.where(owner.operation_id == operation_id)) or 0
+        return session.scalar(stmt.where(owner.operation_id == operation_id, where)) or 0
 
     return {
         "hosts": count(Host),
@@ -88,6 +89,7 @@ def contents(session: Session, operation_id: uuid.UUID) -> dict[str, int]:
         "scopes": count(DiscoveryScope),
         "jobs": count(DiscoveryJob),
         "integrations": count(Integration),
+        "alerts": count(Alert, where=Alert.status != AlertStatus.WATCHING.value),
         "events": count(Event),
     }
 

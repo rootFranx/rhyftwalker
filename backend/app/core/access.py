@@ -79,6 +79,16 @@ def find_grant(session: Session, secret: str) -> Optional[AccessGrant]:
     return grant
 
 
+def still_valid(session: Session, grant_id: uuid.UUID) -> bool:
+    """Whether a connection that was let in earlier may stay. Does not count as use."""
+    now = datetime.now(timezone.utc)
+    grant = session.get(AccessGrant, grant_id)
+    if grant is None or grant.expires_at <= now:
+        return False
+    idle = now - (grant.last_used_at or grant.created_at)
+    return grant.kind != GrantKind.SESSION.value or idle <= SESSION_IDLE
+
+
 def note_activity(session: Session, grant: AccessGrant) -> None:
     """Someone is using the browser. Never moves expires_at."""
     session.execute(

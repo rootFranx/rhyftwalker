@@ -1,24 +1,27 @@
 import { createContext, useContext } from "react";
+import type { ActionForm } from "../api/types";
+
+export type FormName =
+  | ActionForm
+  | "network"
+  | "dependency"
+  | "dependency-edit"
+  | "host-merge"
+  | "scope"
+  | "scope-edit"
+  | "integration";
+
+/** What to fill a form in with, by the names of its fields. */
+export type FormValues = Record<string, string | number | undefined>;
 
 /** Which form the recording drawer should show. */
-export type RecordRequest =
-  | { form: "host" }
-  | { form: "host-edit"; id: string }
-  | { form: "network" }
-  | { form: "network-edit"; id: string }
-  | { form: "interface"; hostId?: string; networkId?: string }
-  | { form: "interface-edit"; id: string }
-  | { form: "tunnel"; sourceId?: string }
-  | { form: "tunnel-edit"; id: string }
-  | { form: "tunnel-state"; id: string }
-  | { form: "dependency"; dependentId?: string }
-  | { form: "dependency-edit"; id: string }
-  | { form: "host-merge"; id: string }
-  | { form: "network-merge"; id: string }
-  | { form: "scope"; networkId?: string }
-  | { form: "scope-edit"; id: string }
-  | { form: "integration" }
-  | { form: "integration-edit"; id: string };
+export interface RecordRequest {
+  form: FormName;
+  /** The record it edits. */
+  id?: string;
+  /** Goes before what is recorded, and can still be changed. */
+  values?: FormValues;
+}
 
 export const RecorderContext = createContext<((request: RecordRequest) => void) | null>(null);
 

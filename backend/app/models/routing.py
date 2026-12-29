@@ -29,3 +29,5 @@ class RoutingEntry(UUIDPrimaryKeyMixin, TimestampMixin, ProvenanceMixin, Base):
     tunnel_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("tunnels.id", ondelete="SET NULL"), index=True
     )
+    #: "tcp" or "udp" when nothing else gets through this way. Only an operator says so.
+    protocol: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)

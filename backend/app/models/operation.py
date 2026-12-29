@@ -1,8 +1,9 @@
 """Operation: the top-level container every other entity belongs to."""
 import enum
-from typing import TYPE_CHECKING, Any
+from datetime import date
+from typing import TYPE_CHECKING, Any, Optional
 
-from sqlalchemy import Enum as SAEnum, JSON, String
+from sqlalchemy import Date, Enum as SAEnum, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin, enum_values_callable
@@ -27,9 +28,23 @@ class Operation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         default=OperationStatus.ACTIVE,
         nullable=False,
     )
-    # A free-form note kept for existing records. Nothing enforces it: what may
-    # be scanned is decided by DiscoveryScope alone.
+    # A free-form note kept for existing records. Nothing reads it: the scope of
+    # the engagement is in included_ranges and excluded_ranges.
     scope_definition: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+
+    client: Mapped[Optional[str]] = mapped_column(String(255))
+    #: The contract or ticket the work is done under.
+    reference: Mapped[Optional[str]] = mapped_column(String(255))
+    description: Mapped[Optional[str]] = mapped_column(Text)
+    #: Both days are part of the engagement.
+    starts_on: Mapped[Optional[date]] = mapped_column(Date)
+    ends_on: Mapped[Optional[date]] = mapped_column(Date)
+    rules_of_engagement: Mapped[Optional[str]] = mapped_column(Text)
+    notes: Mapped[Optional[str]] = mapped_column(Text)
+    #: What may be scanned at all. Empty when nobody said, which limits nothing.
+    included_ranges: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]", nullable=False)
+    #: What is never contacted. See app.discovery.engagement.
+    excluded_ranges: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]", nullable=False)
 
     hosts: Mapped[list["Host"]] = relationship(back_populates="operation", cascade="all, delete-orphan")
     networks: Mapped[list["Network"]] = relationship(back_populates="operation", cascade="all, delete-orphan")

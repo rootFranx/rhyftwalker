@@ -92,7 +92,9 @@ test("every workspace fits a narrow screen", async ({ page, lab }) => {
   for (const name of ["overview", "topology?view=2d", "hosts", "tunnels", "routes", "dependencies", "events", "discovery", "discovery?tab=scan", "discovery?tab=interfaces", "discovery?tab=tools"]) {
     await visit(page, lab, name);
     await expect(page.getByRole("navigation", { name: "Workspaces" })).toBeVisible();
-    await page.waitForLoadState("networkidle");
+    // The live connection never goes idle, so wait for what is read instead.
+    await expect(page.getByRole("status", { name: "Live updates" })).toHaveText("Live");
+    await expect(page.getByText(/^(Loading|Counting|Reading)/)).toHaveCount(0);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     expect(overflow, name).toBeLessThanOrEqual(0);
     await page.screenshot(shot(`narrow-${name.split("?")[0]}`));

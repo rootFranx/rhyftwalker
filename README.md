@@ -15,17 +15,23 @@ test containers.*
 ## Capabilities
 
 - **Inventory:** hosts, interfaces, networks, routing entries, tunnels and
-  dependencies, each with its source, its age and its review status.
+  dependencies, reported by tools or recorded by hand, each with its source, its age
+  and its review status.
+- **Engagement:** client, dates, rules of engagement, and included and excluded
+  ranges. Scans outside them are refused by the backend.
 - **Discovery:** interface collection, and TCP host discovery inside ranges the
   operator has authorised.
 - **Tunnel intelligence:** tunnel state read from Ligolo-ng and Chisel, or recorded
   by hand.
 - **Route analysis:** which hosts and networks can be reached, through what, and
-  how certain that is.
+  how certain that is. Advice on a missing or doubtful step opens the form that
+  settles it.
 - **Failure analysis:** single points of failure, and what else goes down with a
   tunnel.
+- **Alerts:** lost tunnels, silent tools, conflicting and out-of-date records, and
+  important hosts no route leads to any more. Each stays one alert until it is over.
 - **History:** an append-only log of every change, with who made it and the values
-  before and after.
+  before and after. All of it can be searched.
 
 ## Interactive topology
 
@@ -34,8 +40,8 @@ without WebGL. Selecting a route, a weak point or the impact of a tunnel highlig
 it. Parallel tunnels between two hosts are separate links, and two networks that
 use the same address range stay two networks.
 
-It shows recorded state and not live traffic. The interface refreshes every 15
-seconds.
+It shows recorded state and not live traffic. Recorded changes appear by themselves,
+normally within two seconds. The header says when they do not.
 
 ## Network discovery
 
@@ -45,7 +51,7 @@ seconds.
   workstation or pivot. It contacts nothing, and its output is imported.
 - **On a network:** ordinary TCP connections to ranges the operator has explicitly
   authorised, up to 4,096 addresses each, with exclusions and a limit on
-  connections per second. The scope is checked for every connection.
+  connections per second. This and the engagement are checked for every connection.
 
 What is found waits for review before it counts as confirmed. Open ports are kept
 as evidence; operating systems and roles are not guessed.

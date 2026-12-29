@@ -28,6 +28,7 @@ ENTITY_TYPES = {
     "DiscoveryScope": "scope",
     "DiscoveryJob": "job",
     "Integration": "integration",
+    "Alert": "alert",
 }
 _ALLOWED_WHILE_ARCHIVED = {"operation_archived", "operation_restored", "operation_deleted"}
 

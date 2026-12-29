@@ -4,7 +4,8 @@ import { useReach } from "../../api/analysis";
 import type { Host, HostRole, Tunnel } from "../../api/types";
 import { Empty, ErrorNote, Fact, Facts, StateMark, Time } from "../../components/common";
 import { LastSeen, TrustMark } from "../../components/trust";
-import { hostName, networkName, tunnelKind } from "../../graph/names";
+import { hostName, networkName, tunnelEnds, tunnelKind } from "../../graph/names";
+import { StandingMark, useStanding } from "../engagement/scope";
 import { EvidenceList, ReviewBar } from "../evidence/Evidence";
 import { RemoveButton } from "../record/RemoveRecord";
 import { countOf, ReachGroups } from "../routes/reach";
@@ -45,12 +46,24 @@ function TunnelList({ title, tunnels, end }: { title: string; tunnels: Tunnel[];
   );
 }
 
+function TunnelLink({ id }: { id: string }) {
+  const { tunnelById, hostById } = useWorkspace();
+  const path = useWorkspacePath();
+  const tunnel = tunnelById.get(id);
+  return (
+    <Link className="link font-sans" to={path("tunnels", { sel: `tunnel:${id}` })}>
+      {tunnel ? tunnelEnds(tunnel, hostById) : "a tunnel"}
+    </Link>
+  );
+}
+
 function Dossier({ host }: { host: Host }) {
   const { hosts, interfaces, networkById, tunnels, routes } = useWorkspace();
   const open = useRecorder();
   const path = useWorkspacePath();
   const [, select] = useSelection();
   const reach = useReach(host.id);
+  const standing = useStanding("hosts", host.id);
   const others = reach.data?.hosts.filter((item) => item.id !== host.id) ?? [];
   const own = interfaces.filter((item) => item.host_id === host.id);
   const table = routes.filter((route) => route.host_id === host.id);
@@ -64,8 +77,10 @@ function Dossier({ host }: { host: Host }) {
             {host.primary_role === "unknown" ? "Role not established" : host.primary_role}, evidence: {host.evidence_source}
             {!host.hostname && host.observed_name && ". Hostname not identified"}
           </p>
-          <p className="mt-2">
+          <p className="mt-2 flex flex-wrap items-center gap-3">
             <TrustMark record={host} />
+            {host.is_important && <span className="border border-gold px-2 py-0.5 text-xs text-gold">Important</span>}
+            <StandingMark standing={standing} />
           </p>
         </div>
         <div className="flex gap-2">
@@ -85,7 +100,7 @@ function Dossier({ host }: { host: Host }) {
           <h3 id="interfaces-heading" className="font-medium">
             Interfaces
           </h3>
-          <button type="button" className="btn" onClick={() => open({ form: "interface", hostId: host.id })}>
+          <button type="button" className="btn" onClick={() => open({ form: "interface", values: { host_id: host.id } })}>
             Add interface
           </button>
         </div>
@@ -145,21 +160,31 @@ function Dossier({ host }: { host: Host }) {
         )}
       </section>
 
-      {table.length > 0 && (
-        <section aria-labelledby="routes-heading">
+      <section aria-labelledby="routes-heading">
+        <div className="flex items-center justify-between">
           <h3 id="routes-heading" className="font-medium">
             Routing table
           </h3>
-          <p className="muted mb-2 mt-1">Where this host is configured to send traffic. An entry does not show that anything answers.</p>
+          <button type="button" className="btn" onClick={() => open({ form: "route", values: { host_id: host.id } })}>
+            Add route
+          </button>
+        </div>
+        <p className="muted mb-2 mt-1">Where this host is configured to send traffic. An entry does not show that anything answers.</p>
+        {table.length === 0 ? (
+          <p className="muted">None recorded.</p>
+        ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left">
               <thead className="muted border-b border-blood text-xs">
                 <tr>
-                  {["Destination", "Gateway", "Interface", "Metric", "Record", "Last seen"].map((name) => (
+                  {["Destination", "Goes to", "Interface", "Metric", "Record", "Last seen"].map((name) => (
                     <th key={name} className="py-2 pr-6 font-normal">
                       {name}
                     </th>
                   ))}
+                  <th className="py-2 font-normal">
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -169,8 +194,11 @@ function Dossier({ host }: { host: Host }) {
                       <Link className="link" to={path("topology", { sel: `route:${route.id}` })}>
                         {route.destination}
                       </Link>
+                      {route.protocol && <span className="muted ml-2 text-xs">{route.protocol} only</span>}
                     </td>
-                    <td className="py-2 pr-6 font-mono">{route.gateway ?? <span className="muted">direct</span>}</td>
+                    <td className="py-2 pr-6 font-mono">
+                      {route.gateway ?? (route.tunnel_id ? <TunnelLink id={route.tunnel_id} /> : <span className="muted">direct</span>)}
+                    </td>
                     <td className="py-2 pr-6 font-mono">{route.interface_name ?? <span className="muted">not recorded</span>}</td>
                     <td className="py-2 pr-6 font-mono">{route.metric ?? <span className="muted">none</span>}</td>
                     <td className="py-2 pr-6">
@@ -179,13 +207,19 @@ function Dossier({ host }: { host: Host }) {
                     <td className="py-2 pr-6">
                       <LastSeen record={route} />
                     </td>
+                    <td className="whitespace-nowrap py-1 text-right">
+                      <button type="button" className="btn btn-quiet" aria-label={`Edit the route to ${route.destination}`} onClick={() => open({ form: "route-edit", id: route.id })}>
+                        Edit
+                      </button>
+                      <RemoveButton type="route" id={route.id} record={route} quiet label={`Remove the route to ${route.destination}`} />
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </section>
-      )}
+        )}
+      </section>
 
       <section aria-label="Tunnels" className="grid gap-8 sm:grid-cols-2">
         <TunnelList title="Tunnels arriving from" end="source_host_id" tunnels={tunnels.filter((t) => t.target_host_id === host.id)} />
@@ -286,6 +320,7 @@ export default function HostsPage() {
                       >
                         <span className="flex items-baseline justify-between gap-2">
                           <span className="truncate">{hostName(host)}</span>
+                          {host.is_important && <span className="ml-auto shrink-0 text-xs text-gold">important</span>}
                           {(host.review_status === "discovered" || host.is_stale) && (
                             <span className="muted shrink-0 text-xs">{host.review_status === "discovered" ? "to review" : "stale"}</span>
                           )}

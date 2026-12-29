@@ -33,21 +33,6 @@ class ObservationRead(BaseModel):
     missing_since: Optional[datetime]
 
 
-class RoutingEntryRead(ProvenanceRead):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: uuid.UUID
-    host_id: uuid.UUID
-    destination: str
-    gateway: Optional[str]
-    interface_name: Optional[str]
-    metric: Optional[int]
-    network_id: Optional[uuid.UUID]
-    tunnel_id: Optional[uuid.UUID]
-    created_at: datetime
-    updated_at: datetime
-
-
 class ReviewItem(BaseModel):
     type: EntityType
     id: uuid.UUID

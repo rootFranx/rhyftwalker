@@ -16,7 +16,7 @@ flowchart LR
     tools["Ligolo-ng API<br/>Chisel health check and log"]
     ranges["Authorised ranges"]
     browser -->|loads| frontend
-    browser -->|REST| backend
+    browser -->|REST, live events| backend
     backend --> database
     maintenance --> database
     backend -->|reads| tools
@@ -28,11 +28,12 @@ flowchart LR
 | Service | What it does |
 | --- | --- |
 | `frontend` | Serves the built React application and nothing else. The browser calls the backend directly |
-| `backend` | The FastAPI application: the REST API, discovery jobs, and polling of connected tools |
+| `backend` | The FastAPI application: the REST API, live events, discovery jobs, alerts, and polling of connected tools |
 | `maintenance` | Runs before the backend at every start. Backs up and migrates the database if this version needs it. Also used for backup and restore |
 | `postgres` | PostgreSQL 16, on an internal network that only the backend and maintenance share |
 
-One backend process is assumed. A second would poll every tool twice.
+One backend process is assumed. A second would poll every tool twice and look
+for alerts twice.
 
 ## From a source to a record
 
@@ -63,6 +64,34 @@ Every change is written to the event log in the same transaction as the change.
 The database refuses to alter events, except when an operation's history is
 erased on purpose.
 
+## Live changes and alerts
+
+```mermaid
+flowchart LR
+    change["Any change"] --> log["Event log"]
+    log --> watcher["Alert watcher<br/>app/alerts"]
+    watcher -->|"raised, recovered"| log
+    log --> feed["Feed<br/>app/events/feed.py"]
+    feed -->|server-sent events| page["Every open page"]
+```
+
+- **The event log is the only source of live changes.** The feed reads it about
+  twice a second for each open page. It holds back an event until every
+  transaction that could still log an earlier one has ended, so a page that
+  continues after the last number it saw misses nothing. A database transaction
+  that stays open after writing therefore delays the feed until it ends.
+- **An event only says that something changed.** The page then reads its records
+  again, so there is one way records reach it, live or not.
+- **If the connection is lost,** the page says so, reads its records every 10
+  seconds, and continues after the last event once it can connect again. While
+  live it still reads them once a minute, because records also grow old. A hidden
+  page gives up its connection, since browsers allow only six to one address.
+- **The watcher** looks at an operation when something in it was logged, and at the
+  others in between, about every 30 seconds. For each kind of trouble with each record there is at
+  most one alert, which is raised, recovers and is raised again. It finds trouble,
+  finds that all is well, or cannot tell. If it cannot tell, the alert stays as it
+  was and says so.
+
 ## Analysis
 
 Nothing here sends traffic. Both kinds of analysis work from records and are
@@ -88,7 +117,9 @@ Intelligence, Dependencies, Events and Discovery.
 - The topology is drawn in 3D with WebGL, and in 2D with Cytoscape.js if the
   operator prefers it or the browser has no WebGL.
 - Selection and analysis are part of the address, so a view can be reloaded.
-- Records are fetched again every 15 seconds. There is no push channel.
+- Every page of an operation shares one live connection, one list of alerts and one
+  way to open a form. Advice from the backend names a form and its values, and the
+  interface opens it.
 
 ## Code
 
@@ -97,13 +128,14 @@ Intelligence, Dependencies, Events and Discovery.
 | `backend/app/api` | HTTP endpoints |
 | `backend/app/core` | Configuration, sign-in, request checks, database access, logging |
 | `backend/app/models`, `schemas`, `repositories` | Tables, API types, queries |
-| `backend/app/discovery` | Interface collector, TCP host discovery, scope checks |
+| `backend/app/discovery` | Interface collector, TCP host discovery, scope and engagement checks |
+| `backend/app/alerts` | Finding what is wrong, the life of an alert, Needs attention |
 | `backend/app/integrations` | Ligolo-ng and Chisel adapters, and the poller |
 | `backend/app/ingest` | Snapshots, reconciling, review |
 | `backend/app/routing` | Route engine |
 | `backend/app/graph`, `intelligence` | Tunnel dependencies |
-| `backend/app/services` | Tunnel states, removal, archiving and deletion |
-| `backend/app/events` | Writing the event log |
+| `backend/app/services` | Tunnel states, engagement, removal, archiving and deletion |
+| `backend/app/events` | Writing the event log, searching it, and the live feed |
 | `backend/app/maintenance` | Backup, restore and upgrade |
 | `backend/alembic` | Database migrations |
 | `backend/tests` | Unit and database tests |

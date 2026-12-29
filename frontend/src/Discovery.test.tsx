@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import App from "./App";
-import { host, iface, integration, job, observation, route, scope } from "./test/lab";
+import { alert, attention, host, iface, integration, job, observation, route, scope } from "./test/lab";
 import { lab, writes } from "./test/server";
 
 const open = (path: string) =>
@@ -105,8 +105,16 @@ describe("tunnel tools", () => {
 
   it("raises it on the Overview", async () => {
     lab.integrations.push({ ...integration("g1", "offline"), last_error: "Connection refused" });
+    const silent = alert("a1", {
+      kind: "tool_silent", severity: "warning", subject_type: "integration", subject_id: "g1",
+      summary: "my ligolo does not answer. Its tunnel is unknown for now, which does not mean disconnected.",
+    });
+    lab.alerts = [silent];
+    lab.attention = [attention(silent, { context: ["Connection refused"], actions: [] })];
     open("overview");
-    expect(await screen.findByText("my ligolo is not answering")).toBeVisible();
+    const section = within(await screen.findByRole("region", { name: "Needs attention" }));
+    expect(await section.findByText(/my ligolo does not answer.*does not mean disconnected/)).toBeVisible();
+    expect(section.getByText("Connection refused")).toBeVisible();
   });
 });
 

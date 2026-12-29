@@ -43,6 +43,11 @@ class Range:
         return self.version == address.version and self.low <= address.value <= self.high
 
     @property
+    def cidr(self) -> str:
+        """Always with the length, as records have it."""
+        return self.text if "/" in self.text else f"{self.text}/{self.length}"
+
+    @property
     def text(self) -> str:
         """"10.5.0.0/25", or just the address when it is one."""
         low = ipaddress.IPv4Address(self.low) if self.version == 4 else ipaddress.IPv6Address(self.low)
@@ -182,6 +187,8 @@ class EntryFact:
     network: Optional[str]
     tunnel: Optional[str]
     trust: Trust
+    #: Set when nothing else gets through this way.
+    protocol: Optional[str] = None
 
     @property
     def name(self) -> str:
@@ -248,6 +255,12 @@ def _capability(type_: TunnelType, technology: TunnelTechnology, listens: bool) 
         # An agent's own tunnel, as opposed to a listener opened on the agent.
         return Capability.ROUTED
     return Capability.UNSTATED if type_ is TunnelType.OTHER else Capability.PORT
+
+
+def carries_routes(tunnel: Tunnel) -> bool:
+    """Whether packets can be routed into it at all."""
+    listens = bool(tunnel.listener_port or tunnel.forwards_to)
+    return _capability(tunnel.tunnel_type, tunnel.technology, listens) is not Capability.PORT
 
 
 @dataclass
@@ -449,7 +462,7 @@ def load(session: Session, operation_id: uuid.UUID) -> Facts:
             capability, parse_forward(r.forwards_to, r.listener_protocol) if capability is Capability.PORT else None,
         )  # fmt: skip
     entries = []
-    for r in rows(RoutingEntry, "host_id", "destination", "gateway", "interface_name", "metric", "network_id", "tunnel_id"):
+    for r in rows(RoutingEntry, "host_id", "destination", "gateway", "interface_name", "metric", "network_id", "tunnel_id", "protocol"):
         if str(r.host_id) not in hosts:
             continue
         network, tunnel = _id(r.network_id), _id(r.tunnel_id)
@@ -458,6 +471,7 @@ def load(session: Session, operation_id: uuid.UUID) -> Facts:
                 str(r.id), str(r.host_id), r.destination, range_of(r.destination),
                 address_of(r.gateway) if r.gateway else None, r.interface_name, r.metric,
                 network if network in networks else None, tunnel if tunnel in tunnels else None, _trust(r),
+                r.protocol,
             )
         )  # fmt: skip
     needs: dict[str, list[str]] = defaultdict(list)

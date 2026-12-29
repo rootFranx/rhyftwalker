@@ -68,10 +68,15 @@ forward leads to. If only the listener's address is missing, and the forward
 leads to the host itself, the route is uncertain.
 
 A Ligolo-ng tunnel entered by hand, with no route into it, is assumed to have
-one and is marked uncertain. One reported by Ligolo-ng is not: Ligolo-ng reports
+one and is marked uncertain; *Record the route into it* settles that. One reported by Ligolo-ng is not: Ligolo-ng reports
 its routes, so a missing one is missing.
 
 ## Routing tables
+
+A route can be reported by a source or recorded by hand, and both are read the same
+way. It can be marked as letting through only TCP or only UDP. The other then does
+not get past it, and does not fall back to a wider route: the machine would still
+send it there.
 
 Each host's table is read the way the machine reads it: the most specific entry
 that covers the range, then the network the host is on, then the lowest metric.
@@ -195,4 +200,4 @@ Two harder cases, first and repeated:
 
 Records are read once and kept until any of them changes. The interface asks
 again when a record it has read is different, or after a minute, because records
-also grow old. It does not ask on every 15-second refresh.
+also grow old. It does not ask at every refresh.

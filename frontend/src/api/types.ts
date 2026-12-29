@@ -25,7 +25,108 @@ export interface Operation {
   name: string;
   status: "active" | "archived";
   scope_definition: Record<string, unknown>;
+  client: string | null;
+  reference: string | null;
+  description: string | null;
+  /** A date without a time, such as 2026-05-01. */
+  starts_on: string | null;
+  ends_on: string | null;
+  rules_of_engagement: string | null;
+  notes: string | null;
+  /** What may be scanned at all. Empty limits nothing. */
+  included_ranges: string[];
+  excluded_ranges: string[];
   created_at: string;
+}
+
+/** How a range or address stands to the engagement. */
+export type ScopeStanding = "excluded" | "outside" | "partly_outside" | "partly_excluded" | "included" | "unstated";
+export type EngagementWindow = "unset" | "before" | "open" | "after";
+
+export interface ScopeItem {
+  id: string;
+  standing: ScopeStanding;
+}
+
+/** Only what is not simply inside the engagement. */
+export interface ScopeReport {
+  window: EngagementWindow;
+  networks: ScopeItem[];
+  hosts: ScopeItem[];
+  scan_ranges: ScopeItem[];
+}
+
+export interface ScopeCheck {
+  standing: ScopeStanding;
+  window: EngagementWindow;
+  allowed: boolean;
+  detail: string | null;
+  addresses: number;
+}
+
+/** The forms the backend may send someone to. */
+export type ActionForm =
+  | "host"
+  | "host-edit"
+  | "network-merge"
+  | "network-edit"
+  | "interface"
+  | "interface-edit"
+  | "tunnel"
+  | "tunnel-edit"
+  | "tunnel-state"
+  | "route"
+  | "route-edit"
+  | "integration-edit"
+  | "engagement";
+export type ActionPage = "overview" | "hosts" | "tunnels" | "routes" | "discovery" | "events";
+
+/** What to do about something: a form with what is known filled in, or a page. */
+export interface Action {
+  label: string;
+  form: ActionForm | null;
+  page: ActionPage | null;
+  values: Record<string, string | number>;
+}
+
+export type AlertKind = "tunnel_lost" | "tool_silent" | "conflict" | "stale" | "host_unreachable";
+export type Severity = "critical" | "warning" | "notice";
+
+export interface Alert {
+  id: string;
+  operation_id: string;
+  kind: AlertKind;
+  subject_type: string;
+  subject_id: string;
+  /** Recovered was seen to be well again. Closed only means it is no longer recorded or watched. */
+  status: "active" | "recovered" | "closed";
+  severity: Severity;
+  summary: string;
+  detail: Record<string, unknown>;
+  occurrences: number;
+  first_raised_at: string;
+  raised_at: string;
+  ended_at: string | null;
+  acknowledged_at: string | null;
+  acknowledged_by: string | null;
+}
+
+export interface AlertCount {
+  operation_id: string;
+  active: number;
+  unacknowledged: number;
+}
+
+export interface AttentionItem {
+  key: string;
+  kind: string;
+  severity: Severity;
+  title: string;
+  context: string[];
+  since: string | null;
+  subject: { type: string; id: string; name: string } | null;
+  alert: Alert | null;
+  actions: Action[];
 }
 
 /** All that is left of an operation once deleted. */
@@ -51,6 +152,8 @@ export interface Host extends Provenance {
   /** What a source called it. A label, never an identified hostname. */
   observed_name: string | null;
   primary_role: HostRole;
+  /** An alert is raised when no route leads to it any more. */
+  is_important: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -155,6 +258,7 @@ export interface RouteReason {
   message: string;
   remedy: string | null;
   refs: RouteRef[];
+  actions: Action[];
 }
 
 export interface RouteStep extends Standing {
@@ -172,6 +276,8 @@ export interface RouteStep extends Standing {
   restrictions: string[];
   assumptions: string[];
   doubts: string[];
+  /** What would settle the doubts. */
+  actions: Action[];
   blocked: RouteReason | null;
 }
 
@@ -249,6 +355,8 @@ export interface RoutingEntry extends Provenance {
   metric: number | null;
   network_id: string | null;
   tunnel_id: string | null;
+  /** Set when nothing else gets through this way. */
+  protocol: "tcp" | "udp" | null;
   created_at: string;
   updated_at: string;
 }

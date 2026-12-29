@@ -101,7 +101,7 @@ describe("workspaces", () => {
       { ...first, label: "192.168.1.5, pivot on branch A", host_id: "pivot" },
       {
         ...first, label: "192.168.1.5, db on branch B", outcome: "unreachable", routes: [], unavailable: [],
-        reasons: [{ code: "no_way_into_network", message: "Nobody else is on branch B.", remedy: "Record a pivot.", refs: [] }],
+        reasons: [{ code: "no_way_into_network", message: "Nobody else is on branch B.", remedy: "Record a pivot.", refs: [], actions: [] }],
       },
     ];
     open("routes?from=operator");
@@ -181,7 +181,8 @@ describe("workspaces", () => {
     open("events");
     expect(await screen.findByText(/Not applied: a newer report says connected/)).toBeVisible();
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Show" }), "rejected");
-    expect(screen.queryByText("Host pivot recorded")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Host pivot recorded")).not.toBeInTheDocument());
+    expect(screen.getByText("1 event matches")).toBeVisible();
   });
 });
 
@@ -199,7 +200,7 @@ describe("recording", () => {
       {
         method: "POST",
         path: "/hosts",
-        body: { hostname: "web-01", primary_role: "target", evidence_source: "manual", operation_id: "op-1" },
+        body: { hostname: "web-01", primary_role: "target", is_important: false, evidence_source: "manual", operation_id: "op-1" },
       },
     ]);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

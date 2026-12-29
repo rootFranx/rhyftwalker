@@ -59,6 +59,9 @@ port, which is what a tunnel forwarded to a target is.
 | A body must be JSON of a stated, limited size | Forms and other requests a browser sends without asking first |
 | A valid token | Everything else |
 
+- Live events need the same sign-in, sent in a header and never in the address. An
+  open connection ends within seconds of its session ending or being revoked, and
+  does not count as use.
 - The interface's content policy runs only its own scripts, connects only to the
   API, and refuses to be framed.
 - The database has no published port, and its network has no way out. The
@@ -75,8 +78,8 @@ preflight; oversized bodies.
 
 In Chromium with the operator signed in, and with the browser's own protection
 for local addresses switched off: a page on another site and one on another
-local port trying to read and write with fetch, forms, images, scripts and
-frames; an impostor listening on `[::1]` at both ports; a rebound name reaching the API and the interface; injected scripts.
+local port trying to read and write with fetch, forms, images, scripts,
+frames and `EventSource`; an impostor listening on `[::1]` at both ports; a rebound name reaching the API and the interface; injected scripts.
 
 Not tested: Firefox and Safari, a penetration test by someone else, and denial
 of service.

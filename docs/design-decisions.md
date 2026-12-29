@@ -39,6 +39,24 @@ works today is described in [Architecture](architecture.md).
 - **Chisel is read from its health check and log,** because it has no management
   API. That makes it the weaker of the two adapters.
 
+## Live changes and alerts
+
+- **Server-sent events and not WebSockets.** Nothing has to be sent back, and they
+  are ordinary requests, so sign-in and the checks for hostile pages apply
+  unchanged. They are read with `fetch`, because `EventSource` cannot send a header
+  and the token must not be in an address.
+- **Event numbers can appear out of order.** They are given out before the
+  transaction ends. Reading "everything after the last" would lose the slower of two
+  writers, so the feed waits for it.
+- **An alert is a row and not a notification.** There is one for each kind of trouble
+  with each record. A tunnel that flaps raises the count and not the number of alerts.
+- **Not being able to tell is an answer of its own.** An unknown state neither raises
+  nor ends an alert about a lost tunnel.
+- **A target without a tunnel needs no attention.** That is what targets look like. The
+  operator says which ones matter.
+- **The engagement cannot be overridden for one scan.** Correcting the record takes as
+  long and leaves a trace.
+
 ## Route analysis
 
 - **The first engine only knew hosts and tunnels.** It missed hosts on a pivot's
@@ -60,7 +78,7 @@ works today is described in [Architecture](architecture.md).
 - **The marks are drawn by RHYFTWALKER,** because the function for it in
   `three-forcegraph` 1.44 crashes with three.js 0.180. Its
   `d3ReheatSimulation()` throws as well, which `TopologyCanvas3D.tsx` works around.
-- **Times are left out of the drawn graph.** They change at every refresh, and would
+- **Times are left out of the drawn graph.** They change when records are read again, and would
   cause the canvas to be rebuilt each time.
 - **Cytoscape's `cose` layout only pulls.** A longer `idealEdgeLength` brings nodes
   closer, so parallel links are loosened with `edgeElasticity`.

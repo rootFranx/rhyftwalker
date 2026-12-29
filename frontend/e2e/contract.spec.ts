@@ -17,10 +17,13 @@ test("the running backend returns exactly the fields the interface expects", asy
   const route = `${q}&source_host_id=${lab.hosts.operator}`;
 
   expect(fields(await get(`/operations/${lab.op}`))).toEqual(
-    keys<Api.Operation>("id", "name", "status", "scope_definition", "created_at"),
+    keys<Api.Operation>(
+      "id", "name", "status", "scope_definition", "client", "reference", "description", "starts_on", "ends_on",
+      "rules_of_engagement", "notes", "included_ranges", "excluded_ranges", "created_at",
+    ),
   );
   expect(fields((await get(`/hosts?${q}`))[0])).toEqual(
-    keys<Api.Host>("id", "operation_id", "hostname", "observed_name", "primary_role", ...PROVENANCE, "created_at", "updated_at"),
+    keys<Api.Host>("id", "operation_id", "hostname", "observed_name", "primary_role", "is_important", ...PROVENANCE, "created_at", "updated_at"),
   );
   expect(fields((await get(`/networks?${q}`))[0])).toEqual(
     keys<Api.Network>("id", "operation_id", "cidr", "label", "is_target_scope", ...PROVENANCE, "created_at", "updated_at"),
@@ -69,7 +72,7 @@ test("the running backend returns exactly the fields the interface expects", asy
   expect(fields(step)).toEqual(
     keys<Api.RouteStep>(
       "kind", "origin", "to", "summary", "network_id", "tunnel_id", "route_id", "interface_ids", "capability",
-      "tunnel_state", "basis", "freshness", "as_of", "evidence", "restrictions", "assumptions", "doubts", "blocked",
+      "tunnel_state", "basis", "freshness", "as_of", "evidence", "restrictions", "assumptions", "doubts", "blocked", "actions",
     ),
   );
   expect(fields(step.to)).toEqual(keys<Api.RoutePlace>("type", "id", "name"));
@@ -77,7 +80,8 @@ test("the running backend returns exactly the fields the interface expects", asy
     keys<Api.RouteEvidence>("type", "id", "label", "source", "basis", "freshness", "as_of"),
   );
   const blocked = meaning.unavailable[0].steps.find((item: Api.RouteStep) => item.blocked).blocked;
-  expect(fields(blocked)).toEqual(keys<Api.RouteReason>("code", "message", "remedy", "refs"));
+  expect(fields(blocked)).toEqual(keys<Api.RouteReason>("code", "message", "remedy", "refs", "actions"));
+  expect(fields(blocked.actions[0])).toEqual(keys<Api.Action>("label", "form", "page", "values"));
   const spof = await get(`/routes/single-points-of-failure?${route}&destination_host_ids=${lab.hosts.dc}`);
   expect(fields(spof)).toEqual(
     keys<Api.SinglePointsOfFailure>(
@@ -116,7 +120,7 @@ test("discovery and integration answers have exactly the fields the interface ex
   );
   expect(fields((await call(`/routing-entries?operation_id=${lab.op}`))[0])).toEqual(
     keys<Api.RoutingEntry>(
-      "id", "host_id", "destination", "gateway", "interface_name", "metric", "network_id", "tunnel_id",
+      "id", "host_id", "destination", "gateway", "interface_name", "metric", "network_id", "tunnel_id", "protocol",
       ...PROVENANCE, "created_at", "updated_at",
     ),
   );
@@ -135,5 +139,35 @@ test("discovery and integration answers have exactly the fields the interface ex
       "id", "operation_id", "kind", "name", "host_id", "config", "enabled", "interval_seconds", "status",
       "tool_version", "consecutive_failures", "last_attempt_at", "last_success_at", "last_error", "warnings", "created_at",
     ),
+  );
+});
+
+test("alerts, attention and scope have exactly the fields the interface expects", async ({ lab, request }) => {
+  const get = async (path: string) => (await request.get(`${API}${path}`)).json();
+  const fields = (value: object) => Object.keys(value).sort();
+  const q = `operation_id=${lab.op}`;
+  await expect.poll(async () => (await get(`/alerts?${q}`)).length).toBeGreaterThan(0);
+  const [alert] = await get(`/alerts?${q}`);
+  expect(fields(alert)).toEqual(
+    keys<Api.Alert>(
+      "id", "operation_id", "kind", "subject_type", "subject_id", "status", "severity", "summary", "detail", "occurrences",
+      "first_raised_at", "raised_at", "ended_at", "acknowledged_at", "acknowledged_by",
+    ),
+  );
+  const counts = (await get("/alerts/counts")).find((item: Api.AlertCount) => item.operation_id === lab.op);
+  expect(fields(counts)).toEqual(keys<Api.AlertCount>("operation_id", "active", "unacknowledged"));
+  const item = (await get(`/attention?${q}`)).find((entry: Api.AttentionItem) => entry.subject);
+  expect(fields(item)).toEqual(
+    keys<Api.AttentionItem>("key", "kind", "severity", "title", "context", "since", "subject", "alert", "actions"),
+  );
+  expect(fields(item.subject)).toEqual(["id", "name", "type"]);
+  expect(fields(await get(`/events/count?${q}`))).toEqual(["total"]);
+
+  await request.patch(`${API}/operations/${lab.op}`, { data: { included_ranges: ["10.10.0.0/24"] } });
+  const report = await get(`/operations/${lab.op}/scope`);
+  expect(fields(report)).toEqual(keys<Api.ScopeReport>("window", "networks", "hosts", "scan_ranges"));
+  expect(fields(report.networks[0])).toEqual(keys<Api.ScopeItem>("id", "standing"));
+  expect(fields(await get(`/operations/${lab.op}/scope/check?cidr=10.10.0.0/30`))).toEqual(
+    keys<Api.ScopeCheck>("standing", "window", "allowed", "detail", "addresses"),
   );
 });

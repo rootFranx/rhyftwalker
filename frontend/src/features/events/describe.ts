@@ -59,6 +59,7 @@ export function describeEvent(event: OperationEvent, names: Names, past: Names =
   const record = `${recordType ? words(recordType) : "record"} ${str("name") ?? ""}`.trim();
   const Record = record.charAt(0).toUpperCase() + record.slice(1);
   const recordRef = recordType ? at(recordType as EntityRef["type"], str("entity_id")) : null;
+  const alertRef = ["host", "network", "tunnel"].includes(str("subject_type") ?? "") ? at(str("subject_type") as EntityRef["type"], str("subject_id")) : null;
   const counts = (p.result ?? {}) as globalThis.Record<string, number>;
   const what =
     p.kind === "remote" ? `Scan of ${str("target")}` : p.kind === "local" ? "Interface collection on the backend machine" : "Import of a collected file";
@@ -79,6 +80,8 @@ export function describeEvent(event: OperationEvent, names: Names, past: Names =
       return result("Operation restored from the archive", null);
     case "operation_deleted":
       return result("Operation deleted", null);
+    case "engagement_updated":
+      return result(`Engagement updated: ${changed}`, null);
     case "host_added":
       return result(`Host ${str("hostname") ?? hostName(host)} recorded`, at("host", str("host_id")));
     case "host_updated":
@@ -110,6 +113,20 @@ export function describeEvent(event: OperationEvent, names: Names, past: Names =
         rejected,
       );
     }
+    case "route_added": {
+      const route = (p.record ?? {}) as globalThis.Record<string, unknown>;
+      return result(`Route to ${String(route.destination)} recorded on ${hostName(host)}`, at("route", str("entity_id")));
+    }
+    case "route_updated":
+      return result(`Route ${str("name") ?? ""} on ${hostName(host)} updated: ${changed}`, at("route", str("entity_id")));
+    case "alert_raised":
+      return result(`Alert${p.again ? ", again" : ""}: ${str("summary")}`, alertRef);
+    case "alert_acknowledged":
+      return result(`Alert acknowledged: ${str("summary")}`, alertRef);
+    case "alert_recovered":
+      return result(`Alert over, recovered: ${str("summary")}`, alertRef);
+    case "alert_closed":
+      return result(`Alert closed, no longer recorded or watched: ${str("summary")}`, null);
     case "dependency_declared":
       return result(
         `${ends(tunnelById(str("dependent_tunnel_id")))} now depends on ${ends(tunnelById(str("depends_on_tunnel_id")))}`,

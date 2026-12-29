@@ -4,9 +4,10 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.routing import APIRoute
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
 from app import cli
+from app.api.v1 import access as access_api
 from app.core.access import SESSION_IDLE, SESSION_LIFETIME, issue
 from app.core.config import Settings
 from app.main import create_app
@@ -304,3 +305,18 @@ def test_every_answer_carries_the_protective_headers(anonymous_client, path, hea
     assert answer["cache-control"] == "no-store" and answer["cross-origin-resource-policy"] == "same-origin"
     assert answer["content-security-policy"] == "default-src 'none'; frame-ancestors 'none'"
     assert "server" not in answer
+
+
+def test_signing_out_while_activity_is_reported_is_not_an_error(anonymous_client, db_session, monkeypatch) -> None:
+    """The browser sends both at once: the click on Sign out is activity too."""
+    token = sign_in(anonymous_client, link(db_session)).json()["token"]
+    note = access_api.note_activity
+
+    def after_the_sign_out(session, grant) -> None:
+        session.execute(delete(AccessGrant))
+        note(session, grant)
+
+    monkeypatch.setattr(access_api, "note_activity", after_the_sign_out)
+    headers = {"Authorization": f"Bearer {token}"}
+    assert anonymous_client.post(f"{API}/session/activity", headers=headers).status_code == 204
+    assert anonymous_client.post(f"{API}/session/activity", headers=headers).status_code == 401

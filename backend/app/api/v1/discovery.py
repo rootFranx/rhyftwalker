@@ -14,7 +14,8 @@ from app.api.v1.background import get_job_runner
 from app.api.v1.validation import require_in_operation, require_operation
 from app.core.db import get_db
 from app.discovery import collect_local
-from app.discovery.jobs import JobRunner, finish, record_job_event
+from app.discovery.engagement import Engagement
+from app.discovery.jobs import JobRunner, finish, permission_for, record_job_event
 from app.discovery.normalise import local_snapshot
 from app.discovery.scope import ScopeError, ScopeRules
 from app.events.bus import record_event
@@ -24,6 +25,7 @@ from app.models.discovery import ACTIVE_JOB_STATUSES, DiscoveryJob, DiscoverySco
 from app.models.event import EventSource
 from app.models.host import Host
 from app.models.network import Network
+from app.models.operation import Operation
 from app.models.provenance import ReviewStatus
 from app.schemas.discovery import (
     ImportCreate,
@@ -76,6 +78,10 @@ def list_scopes(operation_id: uuid.UUID, db: Session = Depends(get_db, scope="fu
 def create_scope(payload: ScopeCreate, db: Session = Depends(get_db, scope="function")) -> ScopeRead:
     require_operation(db, payload.operation_id)
     rules = _rules(payload.cidr, payload.exclusions)
+    operation = db.get(Operation, payload.operation_id)
+    assert operation is not None
+    if (problem := Engagement.of(operation).why_not_range(rules.network)) is not None:
+        raise HTTPException(status_code=422, detail=problem)
     if payload.network_id is None:
         network = Network(
             operation_id=payload.operation_id, cidr=str(rules.network), label=payload.label
@@ -192,6 +198,10 @@ def start_job(
         )
         if not scope.enabled:
             raise HTTPException(status_code=422, detail="This scope is switched off")
+        # The runner asks again, and keeps asking while it runs.
+        permission = permission_for(db, scope.id)
+        if permission.rules is None:
+            raise HTTPException(status_code=422, detail=permission.refusal)
         job = DiscoveryJob(
             operation_id=payload.operation_id,
             kind=JobKind.REMOTE,
@@ -199,7 +209,8 @@ def start_job(
             settings={
                 **payload.options.model_dump(),
                 "cidr": scope.cidr,
-                "exclusions": scope.exclusions,
+                # Together with those of the engagement.
+                "exclusions": [str(item) for item in permission.rules.exclusions],
             },
         )
     db.add(job)

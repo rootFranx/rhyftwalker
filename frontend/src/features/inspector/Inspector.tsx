@@ -6,6 +6,7 @@ import { LastSeen, TrustMark } from "../../components/trust";
 import { possibleDuplicates, sameRange } from "../../graph/duplicates";
 import type { EntityRef } from "../../graph/model";
 import { hostName, networkName, routeVia, shortId, tunnelEnds, tunnelKind } from "../../graph/names";
+import { StandingMark, useStanding } from "../engagement/scope";
 import { EvidenceList, ReviewBar } from "../evidence/Evidence";
 import { RemoveButton } from "../record/RemoveRecord";
 import { useRecorder } from "../../state/recorder";
@@ -202,6 +203,7 @@ function HostInspector({ id, onSelect }: { id: string; onSelect: Select }) {
   const open = useRecorder();
   const path = useWorkspacePath();
   const host = hostById.get(id)!;
+  const standing = useStanding("hosts", id);
   const own = interfaces.filter((item) => item.host_id === id);
   const table = routes.filter((route) => route.host_id === id);
   const twins = possibleDuplicates(host, hosts, interfaces);
@@ -227,7 +229,15 @@ function HostInspector({ id, onSelect }: { id: string; onSelect: Select }) {
         <RemoveButton type="host" id={id} record={host} />
       </div>
       <Facts>
-        <Fact name="Role">{host.primary_role}</Fact>
+        <Fact name="Role">
+          {host.primary_role}
+          {host.is_important && ", important"}
+        </Fact>
+        {standing && (
+          <Fact name="Scope">
+            <StandingMark standing={standing} />
+          </Fact>
+        )}
         <Trust record={host} />
         <Fact name="Recorded">
           <Time value={host.created_at} />
@@ -258,7 +268,7 @@ function HostInspector({ id, onSelect }: { id: string; onSelect: Select }) {
             );
           })}
         </ul>
-        <button type="button" className="btn" onClick={() => open({ form: "interface", hostId: id })}>
+        <button type="button" className="btn" onClick={() => open({ form: "interface", values: { host_id: id } })}>
           Add interface
         </button>
       </Section>
@@ -270,8 +280,10 @@ function HostInspector({ id, onSelect }: { id: string; onSelect: Select }) {
           ))}
         </ul>
       </Section>
-      {table.length > 0 && (
-        <Section title={`Routing table (${table.length})`}>
+      <Section title={`Routing table (${table.length})`}>
+        {table.length === 0 ? (
+          <p className="muted">None recorded.</p>
+        ) : (
           <ul className="max-h-60 space-y-1.5 overflow-y-auto">
             {table.map((route) => (
               <li key={route.id}>
@@ -281,8 +293,11 @@ function HostInspector({ id, onSelect }: { id: string; onSelect: Select }) {
               </li>
             ))}
           </ul>
-        </Section>
-      )}
+        )}
+        <button type="button" className="btn" onClick={() => open({ form: "route", values: { host_id: id } })}>
+          Add route
+        </button>
+      </Section>
       {twins.length > 0 && (
         <Section title="Possibly the same host">
           <p className="muted">These share an address or hostname. That is normal behind different pivots.</p>
@@ -309,6 +324,7 @@ function NetworkInspector({ id, onSelect }: { id: string; onSelect: Select }) {
   const { networkById, networks, interfaces, hostById, routes } = useWorkspace();
   const open = useRecorder();
   const network = networkById.get(id)!;
+  const standing = useStanding("networks", id);
   const members = interfaces.filter((item) => item.network_id === id);
   const twins = sameRange(network, networks);
   const ways = routes.filter((route) => route.network_id === id && !members.some((m) => m.host_id === route.host_id));
@@ -324,14 +340,16 @@ function NetworkInspector({ id, onSelect }: { id: string; onSelect: Select }) {
         <button type="button" className="btn" onClick={() => open({ form: "network-edit", id })}>
           Edit
         </button>
-        <button type="button" className="btn" onClick={() => open({ form: "interface", networkId: id })}>
+        <button type="button" className="btn" onClick={() => open({ form: "interface", values: { network_id: id } })}>
           Add interface
         </button>
         <RemoveButton type="network" id={id} record={network} />
       </div>
       <Facts>
         <Trust record={network} />
-        <Fact name="Scope">{network.is_target_scope ? "authorised target" : "not marked in scope"}</Fact>
+        <Fact name="Scope">
+          {network.is_target_scope ? "authorised target" : "not marked in scope"} <StandingMark standing={standing} />
+        </Fact>
         <Fact name="Recorded">
           <Time value={network.created_at} />
         </Fact>
@@ -440,6 +458,7 @@ function InterfaceInspector({ id, onSelect }: { id: string; onSelect: Select }) 
 
 function RouteInspector({ id, onSelect }: { id: string; onSelect: Select }) {
   const { routes, hostById, networkById, tunnelById } = useWorkspace();
+  const open = useRecorder();
   const route = routes.find((candidate) => candidate.id === id)!;
   const network = route.network_id ? networkById.get(route.network_id) : undefined;
   const tunnel = route.tunnel_id ? tunnelById.get(route.tunnel_id) : undefined;
@@ -453,6 +472,12 @@ function RouteInspector({ id, onSelect }: { id: string; onSelect: Select }) {
         The host is configured to send traffic for this range here. That does not show that anything answers.
       </p>
       <ReviewBar item={{ type: "route", id }} record={route} />
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="btn" onClick={() => open({ form: "route-edit", id })}>
+          Edit
+        </button>
+        <RemoveButton type="route" id={id} record={route} />
+      </div>
       <Facts>
         <Trust record={route} />
         <Fact name="On host">
@@ -460,7 +485,8 @@ function RouteInspector({ id, onSelect }: { id: string; onSelect: Select }) {
             {hostName(hostById.get(route.host_id))}
           </EntityButton>
         </Fact>
-        <Fact name="Gateway">{route.gateway ? <span className="font-mono">{route.gateway}</span> : <span className="muted">directly attached</span>}</Fact>
+        <Fact name="Gateway">{route.gateway ? <span className="font-mono">{route.gateway}</span> : <span className="muted">{route.tunnel_id ? "none, goes into a tunnel" : "directly attached"}</span>}</Fact>
+        {route.protocol && <Fact name="Lets through">{route.protocol.toUpperCase()} only</Fact>}
         <Fact name="Interface">{route.interface_name ?? <span className="muted">not recorded</span>}</Fact>
         <Fact name="Metric">{route.metric ?? <span className="muted">not recorded</span>}</Fact>
         <Fact name="Network">

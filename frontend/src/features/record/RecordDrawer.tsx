@@ -1,12 +1,14 @@
 import { useEffect, useRef } from "react";
 import type { RecordRequest } from "../../state/recorder";
 import { useWorkspace } from "../../state/workspace";
+import { EngagementForm } from "../engagement/EngagementForm";
 import { HostMergeForm, IntegrationForm, NetworkMergeForm, ScopeEditForm, ScopeForm } from "./sourceForms";
 import {
   DependencyForm,
   HostForm,
   InterfaceForm,
   NetworkForm,
+  RouteForm,
   TunnelForm,
   TunnelStateForm,
 } from "./forms";
@@ -21,6 +23,9 @@ const TITLES: Record<RecordRequest["form"], string> = {
   tunnel: "Record a tunnel",
   "tunnel-edit": "Edit tunnel",
   "tunnel-state": "Report tunnel state",
+  route: "Record a route",
+  "route-edit": "Edit route",
+  engagement: "Edit engagement",
   dependency: "Record a dependency",
   "dependency-edit": "Correct dependency",
   "host-merge": "Merge two hosts",
@@ -31,42 +36,44 @@ const TITLES: Record<RecordRequest["form"], string> = {
   "integration-edit": "Edit connection",
 };
 
-function Form({ request, onSaved }: { request: RecordRequest; onSaved: () => void }) {
-  switch (request.form) {
+function Form({ request: { form, id, values }, onSaved }: { request: RecordRequest; onSaved: () => void }) {
+  const common = { values, onSaved };
+  // Every form that edits something is opened with the record it edits.
+  const record = id ?? "";
+  switch (form) {
     case "host":
-      return <HostForm onSaved={onSaved} />;
     case "host-edit":
-      return <HostForm id={request.id} onSaved={onSaved} />;
+      return <HostForm id={id} {...common} />;
     case "network":
-      return <NetworkForm onSaved={onSaved} />;
     case "network-edit":
-      return <NetworkForm id={request.id} onSaved={onSaved} />;
+      return <NetworkForm id={id} {...common} />;
     case "interface":
-      return <InterfaceForm hostId={request.hostId} networkId={request.networkId} onSaved={onSaved} />;
     case "interface-edit":
-      return <InterfaceForm id={request.id} onSaved={onSaved} />;
+      return <InterfaceForm id={id} {...common} />;
     case "tunnel":
-      return <TunnelForm sourceId={request.sourceId} onSaved={onSaved} />;
     case "tunnel-edit":
-      return <TunnelForm id={request.id} onSaved={onSaved} />;
+      return <TunnelForm id={id} {...common} />;
     case "tunnel-state":
-      return <TunnelStateForm id={request.id} onSaved={onSaved} />;
+      return <TunnelStateForm id={record} {...common} />;
+    case "route":
+    case "route-edit":
+      return <RouteForm id={id} {...common} />;
+    case "engagement":
+      return <EngagementForm onSaved={onSaved} />;
     case "dependency":
-      return <DependencyForm dependentId={request.dependentId} onSaved={onSaved} />;
     case "dependency-edit":
-      return <DependencyForm id={request.id} onSaved={onSaved} />;
+      return <DependencyForm id={id} {...common} />;
     case "host-merge":
-      return <HostMergeForm id={request.id} onSaved={onSaved} />;
+      return <HostMergeForm id={record} onSaved={onSaved} />;
     case "network-merge":
-      return <NetworkMergeForm id={request.id} onSaved={onSaved} />;
+      return <NetworkMergeForm id={record} {...common} />;
     case "scope":
-      return <ScopeForm networkId={request.networkId} onSaved={onSaved} />;
+      return <ScopeForm {...common} />;
     case "scope-edit":
-      return <ScopeEditForm id={request.id} onSaved={onSaved} />;
+      return <ScopeEditForm id={record} onSaved={onSaved} />;
     case "integration":
-      return <IntegrationForm onSaved={onSaved} />;
     case "integration-edit":
-      return <IntegrationForm id={request.id} onSaved={onSaved} />;
+      return <IntegrationForm id={id} onSaved={onSaved} />;
   }
 }
 

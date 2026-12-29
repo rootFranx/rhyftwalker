@@ -78,6 +78,14 @@ NESTED = network(
 UDP_BEHIND_SOCKS = network("me pivot dns", {}, {}, [socks("s", "me", "pivot"), forward("u", "pivot", "dns", "127.0.0.1:53/udp", 5353, protocol="udp")])
 
 
+ONLY_TCP = network("me exit target", DEEP, INSIDE, [ligolo("l", "me", "exit")], [Entry("r", "me", "10.9.0.0/24", tunnel="l", network="deep", protocol="tcp")])
+UDP_THEN_TCP = network(
+    "me gateway next target", {"lan": "10.1.0.0/24", "mid": "10.2.0.0/24", **DEEP},
+    {"me lan": "10.1.0.1", "gateway lan": "10.1.0.2", "gateway mid": "10.2.0.1", "next mid": "10.2.0.2", "next deep": "10.9.0.1", "target deep": "10.9.0.5"}, [],
+    [Entry("u", "me", "10.9.0.0/24", gateway="10.1.0.2", protocol="udp"), Entry("t", "gateway", "10.9.0.0/24", gateway="10.2.0.2", protocol="tcp")],
+)  # fmt: skip
+
+
 def chained(leads_to: str, listens: Optional[str], protocol: str = "tcp") -> Records:
     return network(
         "me pivot exit target", {"mid": "10.8.0.0/24", **DEEP}, {"pivot mid": "10.8.0.2", **INSIDE},
@@ -137,5 +145,9 @@ SCENARIOS = [
                 [Entry("rw", "me", "10.1.0.0/25", tunnel="w", network="wide"), Entry("rn", "me", "10.1.0.0/26", tunnel="n")]),
         "host:me", "10.1.0.1", "unreachable", "partial",
     ),
+    # Routes that only let one protocol through. The first version knew nothing of them.
+    Scenario("UDP by a route that only takes TCP", None, ONLY_TCP, "host:me", "host:target", "unreachable", "reachable", 53, "udp"),
+    Scenario("TCP by a route that only takes TCP", None, ONLY_TCP, "host:me", "host:target", "reachable", "reachable", 53, "tcp"),
+    Scenario("TCP behind a gateway only UDP gets to", None, UDP_THEN_TCP, "host:me", "host:target", "unreachable", "reachable"),
     Scenario("an out-of-date address of a pivot", None, network("me exit", DEEP, {"exit deep": "10.9.0.1?"}, [ligolo("l", "me", "exit")], [Entry("r", "me", "10.9.0.0/24", tunnel="l", network="deep")]), "host:me", "host:exit", "uncertain", "reachable"),
 ]  # fmt: skip

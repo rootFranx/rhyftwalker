@@ -134,6 +134,53 @@ To go back a version, check out the earlier one and restore the backup named
 database. Versions before 0.6.0 have no `restore` command: run it before
 checking them out.
 
+## Version 0.7.0 with live operations
+
+This migration, `4e8a1d6c93b7`, only adds: the engagement's fields, whether a host is
+important, a route's protocol, and the table for alerts. No recorded value is
+changed. Undoing it with `alembic downgrade` drops just those, so restoring the
+backup made before the upgrade is only needed to get rid of what was recorded since.
+Tunnels that were already disconnected raise their alerts when the backend first
+starts.
+
+## The engagement
+
+**Edit engagement** on the Overview keeps the client, the dates, the rules and the
+ranges. The rules of engagement and the notes are for reading. The dates and ranges
+are enforced by the backend, whoever asks:
+
+| | When a range is authorised, and when a scan starts | While it runs |
+| --- | --- | --- |
+| Outside the included ranges, even partly | Refused | The scan stops |
+| Excluded | Refused if nothing else is left. Otherwise only the rest is scanned | Never contacted. An exclusion added now ends the scan |
+| Before the first day or after the last | A scan is refused | The scan stops |
+
+- No included ranges means that no limit was recorded. Exclusions always hold.
+- There is no way to override this. If the engagement changed, change the record; the
+  log keeps the old one.
+- A day counts as over once it is over in every time zone.
+- Hosts and networks outside the engagement can still be recorded, because pivots
+  often are. They are marked.
+- RHYFTWALKER does not see what other tools do, and cannot keep them inside.
+
+## Alerts
+
+| Alert | Raised when | Over when |
+| --- | --- | --- |
+| Lost tunnel | It is reported disconnected | It is reported connected or reachable |
+| Silent tool | It has not answered several times in a row. Its tunnels are then unknown, not disconnected | It answers |
+| Conflict | A source reports something else than what is recorded | It is settled |
+| Out of date | A tunnel, or a host that carries one, is important, or has the operator or pivot role, was not seen for a while | It is seen again |
+| No route | None leads to a host marked *Important* from any host with the operator role | A route is recorded again |
+
+- An alert is shown on every page until it is acknowledged, except for records that
+  are only out of date. Acknowledged means seen and not solved. If it happens again
+  it is new, and it is still the same alert.
+- *Recovered* means that it was seen to be well. *Closed* means that the record was
+  removed or is no longer watched.
+- Alerts are worked out from what is recorded. Nothing is sent to test a tunnel.
+- Alerts of an archived operation stay as they are.
+
 ## Archive, delete, remove, reject
 
 | | What happens | Can be undone |
