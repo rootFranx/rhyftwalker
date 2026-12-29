@@ -1,23 +1,29 @@
-import { Component, lazy, Suspense, useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useTrace, useWeakPoints } from "../../api/analysis";
-import { useImpact } from "../../api/queries";
+import { useAttention, useImpact } from "../../api/queries";
 import type { TunnelState } from "../../api/types";
 import { Empty, ErrorNote, Loading, StateMark } from "../../components/common";
 import { HostPicker } from "../../components/form";
-import { impactEmphasis, mergeEmphasis, routeEmphasis, routeLegs, spofEmphasis } from "../../graph/emphasis";
+import { impactEmphasis, mergeEmphasis, neighbourhood, routeEmphasis, routeLegs, spofEmphasis, stepElements } from "../../graph/emphasis";
 import { filterGraph, parseHidden, toggleHidden } from "../../graph/filter";
+import { foldAtFirst, foldEmphasis, foldGraph, homesOf } from "../../graph/groups";
+import { layoutGraph } from "../../graph/layout";
 import { refKey, type EntityRef } from "../../graph/model";
-import { prefersReducedMotion, webglAvailable, type CanvasHandle } from "../../render/canvas";
+import { webglAvailable, type CanvasHandle } from "../../render/canvas";
 import GraphCanvas2D from "../../render/GraphCanvas2D";
 import { useRecorder } from "../../state/recorder";
 import { useSelection, useViewParams, useWorkspace, useWorkspacePath } from "../../state/workspace";
 import { Inspector } from "../inspector/Inspector";
-import { OutcomeMark, outcomeName, Reasons, Standing, Steps } from "../routes/parts";
+import { OutcomeMark } from "../routes/parts";
+import { ArrangeMenu } from "./ArrangeMenu";
 import { FilterMenu } from "./FilterMenu";
 import { Finder } from "./Finder";
+import { Hovered } from "./Hovered";
 import { News, useChanges } from "./News";
-import { toCanvas2D } from "./view2d";
+import { RoutePanel } from "./RoutePanel";
+import { useArrangement } from "./useArrangement";
+import { SCALE, toCanvas2D } from "./view2d";
 
 const TopologyCanvas3D = lazy(() => import("../../render/TopologyCanvas3D"));
 const STATES: TunnelState[] = ["connected", "reachable", "unknown", "disconnected"];
@@ -52,7 +58,23 @@ export default function TopologyPage() {
   const use3D = webgl && params.get("view") !== "2d";
   const hide = params.get("hide");
   const hidden = useMemo(() => parseHidden(hide), [hide]);
-  const shown = useMemo(() => filterGraph(graph, hidden), [graph, hidden]);
+  const { arrangement, ready, change } = useArrangement(operation.id);
+  const { pins } = arrangement;
+
+  // Everything is placed as if nothing were hidden, so a filter leaves the rest where it was.
+  const homes = useMemo(() => homesOf(graph), [graph]);
+  const [atFirst] = useState(() => foldAtFirst(graph));
+  const chosen = arrangement.folded ?? atFirst;
+  const visible = useMemo(() => filterGraph(graph, hidden), [graph, hidden]);
+  const folded = useMemo(() => {
+    const drawn = new Set(visible.nodes.map((node) => node.id));
+    return new Set(chosen.filter((id) => drawn.has(id)));
+  }, [visible, chosen]);
+  const layout = useMemo(() => layoutGraph(foldGraph(graph, folded, homes).graph, pins), [graph, folded, homes, pins]);
+  const { graph: shown, within } = useMemo(() => foldGraph(visible, folded, homes), [visible, folded, homes]);
+  // What was merged away or removed since keeps its place in the arrangement, but is no longer there.
+  const pinned = useMemo(() => new Set(graph.nodes.map((node) => node.id).filter((id) => pins[id])), [graph, pins]);
+  const grouped = useMemo(() => [...new Set(homes.values())], [homes]);
   const { latest, unread, dismiss } = useChanges(graph);
 
   const from = params.get("from");
@@ -80,25 +102,76 @@ export default function TopologyPage() {
   const impact = useImpact(operation.id, showImpact ? selectedTunnel : null);
   const impactData = showImpact && selectedTunnel ? impact.data : undefined;
 
-  const emphasis = useMemo(
+  const stepAsked = Number(params.get("step") ?? NaN);
+  const step = route?.steps[stepAsked] ? stepAsked : null;
+  const analysis = useMemo(
     () =>
       mergeEmphasis([
-        route ? routeEmphasis(route) : null,
+        route ? { ...routeEmphasis(route), current: new Set(step === null ? [] : stepElements(route.steps[step])) } : null,
         spofData ? spofEmphasis(spofData) : null,
         impactData ? impactEmphasis(impactData) : null,
       ]),
-    [route, spofData, impactData],
+    [route, step, spofData, impactData],
   );
-  const flat = useMemo(() => toCanvas2D(shown, selection, emphasis), [shown, selection, emphasis]);
+  const emphasis = useMemo(() => {
+    // What is selected inside a folded network is shown by the network.
+    const inside = selection && within.get(refKey(selection));
+    const place = inside ? { highlighted: new Set<string>(), critical: new Set<string>(), current: new Set([inside]) } : null;
+    if (analysis) return mergeEmphasis([foldEmphasis(analysis, within), place]);
+    const around = selection && neighbourhood(shown, selection);
+    return around?.kept?.size ? around : place;
+  }, [analysis, selection, shown, within]);
+
+  const attention = useAttention(operation.id).data;
+  const alarmKey = (attention ?? [])
+    .filter((item) => item.subject && item.alert && !item.alert.acknowledged_at)
+    .map((item) => `${item.subject!.type}:${item.subject!.id}`)
+    .sort()
+    .join(",");
+  const alarms = useMemo(() => new Set(alarmKey.split(",").filter(Boolean).map((id) => within.get(id) ?? id)), [alarmKey, within]);
+
+  const flat = useMemo(
+    () => (use3D ? { nodes: [], edges: [] } : toCanvas2D(shown, layout, pinned, selection, emphasis)),
+    [use3D, shown, layout, pinned, selection, emphasis],
+  );
   const failure = trace.error ?? spof.error ?? impact.error;
 
-  const routeLinks = useMemo(() => (route && !route.steps.some((step) => step.blocked) ? routeLegs(route) : []), [route]);
+  const routeLinks = useMemo(() => {
+    if (!route || route.steps.some((item) => item.blocked)) return [];
+    return routeLegs(step === null ? route.steps : [route.steps[step]]);
+  }, [route, step]);
+
+  // Something can only be looked at once it is drawn, which may take a change of its own.
+  const lookAt = useRef<string[] | null>(null);
+  useEffect(() => {
+    if (!lookAt.current) return;
+    canvas.current?.focus(lookAt.current);
+    lookAt.current = null;
+  });
+  // What is chosen is brought into view, if it is not in it already.
+  const chosenIds = (selection ? [refKey(selection)] : route ? [...routeEmphasis(route).highlighted] : []).map((id) => within.get(id) ?? id).join();
+  const showChosen = useCallback(() => {
+    if (chosenIds) canvas.current?.show(chosenIds.split(","));
+  }, [chosenIds]);
+  useEffect(showChosen, [showChosen]);
+  const fold = (ids: string[]) => change({ folded: ids });
   const find = (ref: EntityRef) => {
-    const drawn = [...shown.nodes, ...shown.links].some((item) => refKey(item.ref) === refKey(ref));
-    // Asking for something by name outranks having hidden its kind earlier.
-    update({ sel: refKey(ref), ...(drawn ? {} : { hide: null }) });
-    canvas.current?.focus(refKey(ref));
+    const key = refKey(ref);
+    const drawn = [...visible.nodes, ...visible.links].some((item) => refKey(item.ref) === key);
+    lookAt.current = [key];
+    // Asking for something by name outranks having hidden or folded it earlier.
+    const home = within.get(key) ?? (drawn ? undefined : homes.get(key));
+    if (home && folded.has(home)) fold(chosen.filter((id) => id !== home));
+    update({ sel: key, ...(drawn ? {} : { hide: null }) });
   };
+  const goTo = (index: number | null) => {
+    const ids = index === null ? [...routeEmphasis(route!).highlighted] : stepElements(route!.steps[index]);
+    lookAt.current = ids.map((id) => within.get(id) ?? id);
+    update({ step: index === null ? null : String(index) });
+  };
+  const put = (id: string, x: number, z: number) => change({ pins: { ...pins, [id]: { x, z } } });
+  const release = (id: string) => change({ pins: Object.fromEntries(Object.entries(pins).filter(([key]) => key !== id)) });
+  const describe = (id: string) => <Hovered id={id} />;
 
   if (graph.nodes.length === 0) {
     return (
@@ -116,6 +189,7 @@ export default function TopologyPage() {
     );
   }
 
+  const selected = selection && refKey(selection);
   const spofCount = spofData
     ? spofData.single_point_of_failure_hosts.length + spofData.single_point_of_failure_tunnels.length
     : 0;
@@ -124,13 +198,13 @@ export default function TopologyPage() {
     <div className="flex h-full flex-col lg:flex-row">
       <div className="flex min-h-[22rem] min-w-0 flex-1 flex-col">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-blood/60 px-4 py-2.5">
-          <HostPicker label="From" value={from} exclude={to} networks placeholder="any host" onChange={(id) => update({ from: id, path: null, as: null, spof: id ? params.get("spof") : null })} />
-          <HostPicker label="to" value={to} exclude={from} networks placeholder="choose to trace a route" onChange={(id) => update({ to: id, path: null, as: null, port: null, protocol: null })} />
+          <HostPicker label="From" value={from} exclude={to} networks placeholder="any host" onChange={(id) => update({ from: id, path: null, step: null, as: null, spof: id ? params.get("spof") : null })} />
+          <HostPicker label="to" value={to} exclude={from} networks placeholder="choose to trace a route" onChange={(id) => update({ to: id, path: null, step: null, as: null, port: null, protocol: null })} />
           {port && <span className="font-mono text-xs">{protocol ?? "tcp"}/{port}</span>}
           {meanings.length > 1 && (
             <label className="flex items-center gap-2">
               <span className="muted">meaning</span>
-              <select className="field max-w-64" value={String(meanings.indexOf(meaning))} onChange={(e) => update({ as: e.target.value, path: null })}>
+              <select className="field max-w-64" value={String(meanings.indexOf(meaning))} onChange={(e) => update({ as: e.target.value, path: null, step: null })}>
                 {meanings.map((item, index) => (
                   <option key={index} value={index}>
                     {item.label}
@@ -147,7 +221,7 @@ export default function TopologyPage() {
                   type="button"
                   aria-pressed={item === route}
                   className={`btn px-2 ${item === route ? "border-gold text-gold" : ""}`}
-                  onClick={() => update({ path: key, sel: null })}
+                  onClick={() => update({ path: key, step: null, sel: null })}
                 >
                   <OutcomeMark outcome={item.outcome} label={name} />
                 </button>
@@ -169,26 +243,65 @@ export default function TopologyPage() {
             <input type="checkbox" className="size-4 accent-crimson" disabled={!selectedTunnel} checked={showImpact} onChange={(e) => update({ impact: e.target.checked ? "1" : null })} />
             Impact of selected tunnel
           </label>
-          {emphasis && (
-            <button type="button" className="btn btn-quiet" onClick={() => update({ from: null, to: null, path: null, as: null, port: null, protocol: null, spof: null, impact: null })}>
+          {analysis && (
+            <button type="button" className="btn btn-quiet" onClick={() => update({ from: null, to: null, path: null, step: null, as: null, port: null, protocol: null, spof: null, impact: null })}>
               Clear analysis
             </button>
           )}
           {failure && <ErrorNote error={failure} />}
         </div>
         <div className="relative min-h-0 flex-1 overflow-hidden">
-          {use3D ? (
+          {!ready ? (
+            <div className="p-6 pt-20"><Loading what="topology" /></div>
+          ) : use3D ? (
             <CanvasBoundary onFail={dropTo2D}>
-              <Suspense fallback={<div className="p-6"><Loading what="3D view" /></div>}>
-                <TopologyCanvas3D ref={canvas} graph={shown} selection={selection} emphasis={emphasis} route={routeLinks} changes={latest} onSelect={select} onUnavailable={dropTo2D} />
+              <Suspense fallback={<div className="p-6 pt-20"><Loading what="3D view" /></div>}>
+                <TopologyCanvas3D
+                  ref={canvas}
+                  graph={shown}
+                  layout={layout}
+                  pinned={pinned}
+                  selection={selection}
+                  emphasis={emphasis}
+                  route={routeLinks}
+                  changes={latest}
+                  alarms={alarms}
+                  camera={arrangement.camera}
+                  onOpen={showChosen}
+                  onCamera={(camera) => change({ camera })}
+                  onMove={put}
+                  onSelect={select}
+                  onUnavailable={dropTo2D}
+                  describe={describe}
+                />
               </Suspense>
             </CanvasBoundary>
           ) : (
-            <GraphCanvas2D ref={canvas} nodes={flat.nodes} edges={flat.edges} onSelect={select} label="Topology diagram. Use the search field to reach any object by keyboard." />
+            <GraphCanvas2D
+              ref={canvas}
+              nodes={flat.nodes}
+              edges={flat.edges}
+              onSelect={select}
+              onMove={(id, { x, y }) => {
+                const home = layout.places.get(homes.get(id) ?? "") ?? { x: 0, z: 0 };
+                put(id, x / SCALE - home.x, y / SCALE - home.z);
+              }}
+              describe={(id) => describe(id.replace(/^ground:/, ""))}
+              label="Topology diagram. Use the search field to reach any object by keyboard."
+            />
           )}
           <div className="absolute left-4 top-4 flex flex-wrap items-start gap-2">
             <Finder onSelect={find} />
             <FilterMenu hidden={hidden} left={shown.nodes.length} total={graph.nodes.length} onChange={(value) => update({ hide: value })} />
+            <ArrangeMenu
+              canvas={canvas.current}
+              use3D={use3D}
+              networks={grouped.length}
+              folded={grouped.filter((id) => folded.has(id)).length}
+              pinned={pinned.size}
+              onFoldAll={(all) => fold(all ? grouped : [])}
+              onRelease={() => change({ pins: {} })}
+            />
           </div>
           <div className="absolute right-4 top-4 flex flex-col items-stretch gap-1 bg-void">
             <button type="button" className="btn" aria-label="Zoom in" onClick={() => canvas.current?.zoomBy(1.3)}>+</button>
@@ -203,6 +316,7 @@ export default function TopologyPage() {
           <div className="pointer-events-none absolute inset-x-4 bottom-3 flex flex-wrap items-end justify-between gap-x-6 gap-y-1 text-xs">
             <div className="space-y-1.5">
               <News changes={unread} onSelect={find} onDismiss={dismiss} />
+              <div className="-m-1.5 w-fit space-y-1.5 bg-void/80 p-1.5">
               <ul className="flex flex-wrap gap-x-4 gap-y-1" aria-label="Tunnel states">
                 {STATES.map((state) => (
                   <li key={state}>
@@ -217,54 +331,59 @@ export default function TopologyPage() {
                     {name}
                   </li>
                 ))}
+                {use3D && alarms.size > 0 && (
+                  <li className="flex items-center gap-2">
+                    <span className="size-2.5 rounded-full border-2 border-crimson" aria-hidden="true" />
+                    alert not acknowledged
+                  </li>
+                )}
               </ul>
+              </div>
             </div>
-            <p className="muted max-w-md text-right">
+            <p className="muted -m-1.5 bg-void/80 p-1.5 text-right">
               Shows the last recorded state, not live traffic.
-              {use3D && !prefersReducedMotion() && " Moving marks mean a tunnel is recorded as connected."}
               <br />
               {use3D
-                ? "Drag to rotate, right-drag to pan, scroll to zoom"
+                ? "Drag to turn, right-drag to move, scroll to zoom. Drag an object to pin it."
                 : webgl
-                  ? "Drag to pan, scroll to zoom"
-                  : "WebGL is not available, so this is the 2D view. Drag to pan, scroll to zoom"}
+                  ? "Drag to move, scroll to zoom. Drag an object to pin it."
+                  : "WebGL is not available, so this is the 2D view. Drag to move, scroll to zoom."}
             </p>
           </div>
         </div>
       </div>
       {!selection && meaning && (
-        <aside aria-label="Route" className="max-h-[50%] space-y-4 overflow-y-auto border-t border-blood bg-surface p-5 lg:max-h-none lg:w-[22rem] lg:shrink-0 lg:border-l lg:border-t-0">
-          <h2 className="heading">{choice ? `${choice.name} to ${meaning.label}` : meaning.label}</h2>
-          {route ? (
-            <>
-              <p>
-                <OutcomeMark outcome={route.outcome} label={outcomeName(route.outcome, !route.steps.some((step) => step.doubts.length > 0))} />
-              </p>
-              <p className="muted leading-relaxed">
-                {route.outcome !== "unreachable" && `${route.carries}. `}Weakest evidence: <Standing of={route} />
-              </p>
-              <Steps route={route} />
-            </>
-          ) : (
-            <Reasons reasons={meaning.reasons} />
-          )}
-          <Link className="link inline-block" to={path("routes", { from, to, port: params.get("port"), protocol: params.get("protocol") })}>
-            Compare every route
-          </Link>
-        </aside>
+        <RoutePanel
+          name={choice?.name}
+          meaning={meaning}
+          route={route}
+          step={step}
+          onStep={goTo}
+          compare={{ from, to, port: params.get("port"), protocol: params.get("protocol") }}
+        />
       )}
       {selection && (
-        <aside aria-label="Selected object" className="max-h-[50%] overflow-y-auto border-t border-blood bg-surface p-5 lg:max-h-none lg:w-[22rem] lg:shrink-0 lg:border-l lg:border-t-0">
-          <div className="mb-2 flex justify-between">
-            <button type="button" className="btn btn-quiet -ml-1.5" onClick={() => canvas.current?.focus(refKey(selection))}>
+        <aside aria-label="Selected object" className="panel">
+          <div className="-mx-1.5 mb-3 flex flex-wrap items-center gap-x-1">
+            <button type="button" className="btn btn-quiet" onClick={() => canvas.current?.focus([within.get(selected!) ?? selected!])}>
               Centre
             </button>
-            {selection.type === "network" && (
-              <button type="button" className="btn btn-quiet" onClick={() => update({ hide: toggleHidden(hidden, refKey(selection)) })}>
-                {hidden.has(refKey(selection)) ? "Show segment" : "Hide segment"}
+            {grouped.includes(selected!) && (
+              <button type="button" className="btn btn-quiet" onClick={() => fold(folded.has(selected!) ? chosen.filter((id) => id !== selected) : [...chosen, selected!])}>
+                {folded.has(selected!) ? "Unfold" : "Fold"}
               </button>
             )}
-            <button type="button" className="btn btn-quiet -mr-1.5" onClick={() => select(null)}>
+            {selection.type === "network" && (
+              <button type="button" className="btn btn-quiet" onClick={() => update({ hide: toggleHidden(hidden, selected!) })}>
+                {hidden.has(selected!) ? "Show segment" : "Hide segment"}
+              </button>
+            )}
+            {pinned.has(selected!) && (
+              <button type="button" className="btn btn-quiet" title="Lets it go back to where it would be placed" onClick={() => release(selected!)}>
+                Unpin
+              </button>
+            )}
+            <button type="button" className="btn btn-quiet ml-auto" onClick={() => select(null)}>
               Close
             </button>
           </div>

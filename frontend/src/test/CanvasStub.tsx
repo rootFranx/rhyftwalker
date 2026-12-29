@@ -10,7 +10,7 @@ interface Props {
 }
 
 export default forwardRef<CanvasHandle, Props>(function CanvasStub({ nodes, edges, onSelect }, ref) {
-  useImperativeHandle(ref, () => ({ fit() {}, zoomBy() {}, focus() {} }));
+  useImperativeHandle(ref, () => ({ fit() {}, zoomBy() {}, focus() {}, show() {} }));
   return (
     <div>
       {[...nodes, ...edges].map((item) => (

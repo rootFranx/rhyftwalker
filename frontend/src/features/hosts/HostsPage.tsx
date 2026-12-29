@@ -3,12 +3,15 @@ import { Link } from "react-router-dom";
 import { useReach } from "../../api/analysis";
 import type { Host, HostRole, Tunnel } from "../../api/types";
 import { Empty, ErrorNote, Fact, Facts, StateMark, Time } from "../../components/common";
-import { LastSeen, TrustMark } from "../../components/trust";
+import { HowKnown, LastSeen, TrustMark } from "../../components/trust";
 import { hostName, networkName, tunnelEnds, tunnelKind } from "../../graph/names";
 import { StandingMark, useStanding } from "../engagement/scope";
-import { EvidenceList, ReviewBar } from "../evidence/Evidence";
+import { Disputes, EvidenceList, ReviewBar } from "../evidence/Evidence";
+import { Notes } from "../evidence/Notes";
+import { OpenPorts } from "../evidence/Ports";
 import { RemoveButton } from "../record/RemoveRecord";
 import { countOf, ReachGroups } from "../routes/reach";
+import { Inventory } from "./Inventory";
 import { useRecorder } from "../../state/recorder";
 import { useSelection, useWorkspace, useWorkspacePath } from "../../state/workspace";
 
@@ -74,7 +77,7 @@ function Dossier({ host }: { host: Host }) {
         <div className="min-w-0">
           <h2 className="break-words text-3xl font-medium tracking-tight">{hostName(host)}</h2>
           <p className="muted mt-1">
-            {host.primary_role === "unknown" ? "Role not established" : host.primary_role}, evidence: {host.evidence_source}
+            {host.primary_role === "unknown" ? "Role not established" : host.primary_role}
             {!host.hostname && host.observed_name && ". Hostname not identified"}
           </p>
           <p className="mt-2 flex flex-wrap items-center gap-3">
@@ -94,6 +97,22 @@ function Dossier({ host }: { host: Host }) {
         </div>
       </header>
       <ReviewBar item={{ type: "host", id: host.id }} record={host} />
+      <Disputes id={host.id} />
+
+      <div className="grid gap-8 sm:grid-cols-2">
+        <section aria-labelledby="ports-heading">
+          <h3 id="ports-heading" className="mb-2 font-medium">
+            Open ports
+          </h3>
+          <OpenPorts hostId={host.id} />
+        </section>
+        <section aria-labelledby="notes-heading">
+          <h3 id="notes-heading" className="mb-2 font-medium">
+            Notes
+          </h3>
+          <Notes type="host" id={host.id} />
+        </section>
+      </div>
 
       <section aria-labelledby="interfaces-heading">
         <div className="mb-2 flex items-center justify-between">
@@ -247,6 +266,9 @@ function Dossier({ host }: { host: Host }) {
       </section>
 
       <Facts>
+        <Fact name="Known">
+          <HowKnown record={host} />
+        </Fact>
         <Fact name="Recorded">
           <Time value={host.created_at} age />
         </Fact>
@@ -315,7 +337,7 @@ export default function HostsPage() {
                         aria-current={host.id === selected?.id || undefined}
                         onClick={() => select({ type: "host", id: host.id })}
                         className={`block w-full border-l-2 px-4 py-2 text-left hover:text-gold ${
-                          host.id === selected?.id ? "border-gold bg-blood/40" : "border-transparent"
+                          host.id === selected?.id ? "border-gold bg-blood/40" : "border-transparent hover:bg-surface"
                         }`}
                       >
                         <span className="flex items-baseline justify-between gap-2">
@@ -341,7 +363,7 @@ export default function HostsPage() {
         {selected ? (
           <Dossier key={selected.id} host={selected} />
         ) : (
-          <p className="muted p-6 lg:p-10">Choose a host to see its interfaces, tunnels and reach.</p>
+          <Inventory hosts={matching} />
         )}
       </div>
     </div>

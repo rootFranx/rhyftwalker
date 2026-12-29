@@ -1,10 +1,14 @@
 import type { DependencyImpact, ExplainedRoute, RouteStep, SinglePointsOfFailure } from "../api/types";
-import type { EntityRef } from "./model";
+import { refKey, type EntityRef, type InfrastructureGraph } from "./model";
 
 /** Which drawn elements an analysis result singles out. Built only from backend answers. */
 export interface Emphasis {
   highlighted: Set<string>;
   critical: Set<string>;
+  /** Drawn as usual while everything else steps back. */
+  kept?: Set<string>;
+  /** The part being looked at right now, such as one step of a route. */
+  current?: Set<string>;
 }
 
 export type Tone = "selected" | "critical" | "highlighted" | "normal" | "dimmed";
@@ -27,10 +31,17 @@ function legsOf(step: RouteStep): Leg[] {
   return near ? [{ id: near, reversed: !enters }] : [];
 }
 
-/** Every link of a route in the order it takes them. */
-export const routeLegs = (route: ExplainedRoute): Leg[] =>
+/** Every link of these steps in the order it takes them. */
+export const routeLegs = (steps: RouteStep[]): Leg[] =>
   // What is known only from the other end of the route is drawn elsewhere.
-  route.steps.filter((step) => step.kind !== "beyond").flatMap(legsOf);
+  steps.filter((step) => step.kind !== "beyond").flatMap(legsOf);
+
+/** Everything drawn that one step of a route goes over. */
+export const stepElements = (step: RouteStep): string[] => [
+  ...[step.origin, step.to].flatMap((place) => (place.id ? [`${place.type}:${place.id}`] : [])),
+  ...(step.network_id ? [`network:${step.network_id}`] : []),
+  ...legsOf(step).map((leg) => leg.id),
+];
 
 /** The places and links a route uses. Where it is broken stands out from the rest. */
 export function routeEmphasis(route: ExplainedRoute): Emphasis {
@@ -71,7 +82,24 @@ export function mergeEmphasis(parts: (Emphasis | null)[]): Emphasis | null {
   return {
     highlighted: new Set(present.flatMap((part) => [...part.highlighted])),
     critical: new Set(present.flatMap((part) => [...part.critical])),
+    kept: new Set(present.flatMap((part) => [...(part.kept ?? [])])),
+    current: new Set(present.flatMap((part) => [...(part.current ?? [])])),
   };
+}
+
+/** An object with everything it is directly joined to, and what runs beside it. */
+export function neighbourhood(graph: InfrastructureGraph, selection: EntityRef): Emphasis {
+  const own = [...graph.nodes, ...graph.links].filter((item) => refKey(item.ref) === refKey(selection)).map((item) => item.id);
+  const kept = new Set(own);
+  for (const link of graph.links) {
+    if (![link.id, link.source, link.target].some((id) => own.includes(id))) continue;
+    for (const id of [link.id, link.source, link.target]) kept.add(id);
+  }
+  if (!graph.nodes.some((node) => own.includes(node.id))) {
+    // The other links between the same two ends are what one would use instead.
+    for (const link of graph.links) if (kept.has(link.source) && kept.has(link.target)) kept.add(link.id);
+  }
+  return { highlighted: new Set(), critical: new Set(), kept };
 }
 
 export function toneOf(
@@ -83,6 +111,8 @@ export function toneOf(
     return "selected";
   }
   if (!emphasis) return "normal";
+  if (emphasis.current?.has(element.id)) return "selected";
   if (emphasis.critical.has(element.id)) return "critical";
-  return emphasis.highlighted.has(element.id) ? "highlighted" : "dimmed";
+  if (emphasis.highlighted.has(element.id)) return "highlighted";
+  return emphasis.kept?.has(element.id) ? "normal" : "dimmed";
 }

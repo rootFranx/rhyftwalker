@@ -54,6 +54,11 @@ function RemoveDialog({ type, id, onClose }: { type: RecordType; id: string; onC
               </ul>
             </div>
           )}
+          {plan.notes > 0 && (
+            <p>
+              {plan.notes === 1 ? "One note is" : `${plan.notes} notes are`} lost with it. The log does not keep what notes say.
+            </p>
+          )}
           <p className="muted">This cannot be undone. Events keeps a copy of the values it held.</p>
         </>
       )}

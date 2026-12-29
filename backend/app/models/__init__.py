@@ -12,10 +12,12 @@ from app.models.event import Event, EventSource
 from app.models.host import Host, HostRole, NetworkInterface
 from app.models.integration import Integration, IntegrationKind, IntegrationStatus
 from app.models.network import Network
+from app.models.note import Note
 from app.models.operation import Operation, OperationStatus
 from app.models.provenance import EntityType, Observation, ReviewStatus, SourceKind
 from app.models.route import Route, RouteStep, VerificationStatus
 from app.models.routing import RoutingEntry
+from app.models.topology import TopologyLayout
 from app.models.tunnel import Tunnel, TunnelState, TunnelTechnology, TunnelType
 
 __all__ = [
@@ -31,6 +33,8 @@ __all__ = [
     "HostRole",
     "NetworkInterface",
     "Network",
+    "Note",
+    "TopologyLayout",
     "Tunnel",
     "TunnelState",
     "TunnelTechnology",

@@ -78,13 +78,18 @@ works today is described in [Architecture](architecture.md).
 
 - **Parallel tunnels are drawn as separate links,** each on its own arc.
 - **Moving marks show recorded state, not traffic,** and the page says so.
-- **The marks are drawn by RHYFTWALKER,** because the function for it in
-  `three-forcegraph` 1.44 crashes with three.js 0.180. Its
-  `d3ReheatSimulation()` throws as well, which `TopologyCanvas3D.tsx` works around.
+- **Places are worked out, not simulated.** A force layout gave a different picture each
+  time, moved everything when one host was added, and placed things by what balanced and
+  not by what they mean. `react-force-graph-3d` was removed with it.
+- **Nothing moves by itself** except the ring around an alert nobody has acknowledged.
+  A flow along connected tunnels would look like traffic that was never seen.
+- **Names are HTML over the canvas,** which keeps them sharp. The more important ones
+  win where two would overlap.
+- **From 400 objects on, thin lines are plain ones.** Wide lines took four times as
+  long to draw without a graphics card.
+- **The report is HTML and not PDF.** Any browser prints it, and it needs no new package.
 - **Times are left out of the drawn graph.** They change when records are read again, and would
   cause the canvas to be rebuilt each time.
-- **Cytoscape's `cose` layout only pulls.** A longer `idealEdgeLength` brings nodes
-  closer, so parallel links are loosened with `edgeElasticity`.
 
 ## Earlier records
 

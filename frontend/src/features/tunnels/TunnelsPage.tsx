@@ -5,7 +5,8 @@ import { Empty, StateMark, Time } from "../../components/common";
 import { TrustMark } from "../../components/trust";
 import { hostName, tunnelKind } from "../../graph/names";
 import { TOOL_NAME, IntegrationMark } from "../discovery/ToolsPanel";
-import { EvidenceList, ReviewBar } from "../evidence/Evidence";
+import { Disputes, EvidenceList, ReviewBar } from "../evidence/Evidence";
+import { Notes } from "../evidence/Notes";
 import { RemoveButton } from "../record/RemoveRecord";
 import { useRecorder } from "../../state/recorder";
 import { useSelection, useViewParams, useWorkspace, useWorkspacePath } from "../../state/workspace";
@@ -64,7 +65,7 @@ export default function TunnelsPage() {
   return (
     <div className="p-6 lg:p-8">
       <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
-        <h2 className="text-xl font-medium">Tunnels</h2>
+        <h2 className="title">Tunnels</h2>
         <div role="group" aria-label="Filter by state" className="flex flex-wrap gap-1">
           <button type="button" aria-pressed={!filter} className={`btn ${filter ? "" : "border-gold text-gold"}`} onClick={() => update({ state: null })}>
             All {tunnels.length}
@@ -149,12 +150,19 @@ export default function TunnelsPage() {
                             <div className="flex flex-wrap items-start gap-x-16 gap-y-5">
                               <div className="max-w-md space-y-5">
                                 <ReviewBar item={{ type: "tunnel", id: tunnel.id }} record={tunnel} />
+                                <Disputes id={tunnel.id} />
                                 <TunnelFacts tunnel={tunnel} />
                               </div>
-                              <section aria-label="What sources report" className="max-w-md space-y-3">
-                                <h3 className="font-medium">What sources report</h3>
-                                <EvidenceList id={tunnel.id} />
-                              </section>
+                              <div className="w-80 max-w-full space-y-6">
+                                <section aria-label="Notes" className="space-y-3">
+                                  <h3 className="font-medium">Notes</h3>
+                                  <Notes type="tunnel" id={tunnel.id} />
+                                </section>
+                                <section aria-label="What sources report" className="space-y-3">
+                                  <h3 className="font-medium">What sources report</h3>
+                                  <EvidenceList id={tunnel.id} />
+                                </section>
+                              </div>
                               <div className="flex flex-col items-start gap-2">
                                 <button type="button" className="btn btn-primary" onClick={() => open({ form: "tunnel-state", id: tunnel.id })}>
                                   Report state

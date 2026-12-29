@@ -9,7 +9,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.ingest.reconcile import (
@@ -26,6 +26,7 @@ from app.models.event import EventSource
 from app.models.host import Host, NetworkInterface
 from app.models.integration import Integration
 from app.models.network import Network
+from app.models.note import Note
 from app.models.provenance import EntityType, Observation
 from app.models.routing import RoutingEntry
 from app.models.tunnel import Tunnel
@@ -40,12 +41,19 @@ class RemovalPlan:
     name: str
     #: Its own parts, which go with it.
     parts: list[tuple[EntityType, Any]] = field(default_factory=list)
+    #: How many notes on it and its parts go too.
+    notes: int = 0
     #: Why it cannot be removed yet. Empty if it can.
     blockers: list[str] = field(default_factory=list)
 
 
 def _count(number: int, one: str, many: str) -> str:
     return f"1 {one}" if number == 1 else f"{number} {many}"
+
+
+def _on(records: list[tuple[EntityType, Any]]) -> Any:
+    """The notes on any of these."""
+    return or_(*((Note.entity_type == type_.value) & (Note.entity_id == item.id) for type_, item in records))
 
 
 def plan_removal(session: Session, type_: EntityType, entity: Any) -> RemovalPlan:
@@ -77,6 +85,7 @@ def plan_removal(session: Session, type_: EntityType, entity: Any) -> RemovalPla
             plan.blockers.append(f"{_count(n, 'routing table entry goes', 'routing table entries go')} through it.")
 
     own = [(type_, entity), *plan.parts]
+    plan.notes = session.scalar(select(func.count()).select_from(Note).where(_on(own))) or 0
     sources = session.execute(
         select(Observation.source_name)
         .where(or_(*((Observation.entity_type == t) & (Observation.entity_id == e.id) for t, e in own)))
@@ -114,7 +123,9 @@ def remove_record(session: Session, type_: EntityType, entity: Any) -> None:
             }
             for part_type, part in plan.parts
         ],
+        notes_removed=plan.notes,
     )  # fmt: skip
+    session.execute(delete(Note).where(_on([(type_, entity), *plan.parts])))
     session.delete(entity)
     session.flush()
 

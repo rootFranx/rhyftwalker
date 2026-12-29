@@ -1,13 +1,15 @@
 import { Link } from "react-router-dom";
 import { useImpact } from "../../api/queries";
-import type { Provenance, Tunnel } from "../../api/types";
+import type { Provenance, RecordType, Tunnel } from "../../api/types";
 import { ErrorNote, Fact, Facts, StateMark, Time } from "../../components/common";
-import { LastSeen, TrustMark } from "../../components/trust";
+import { HowKnown, LastSeen, TrustMark } from "../../components/trust";
 import { possibleDuplicates, sameRange } from "../../graph/duplicates";
 import type { EntityRef } from "../../graph/model";
 import { hostName, networkName, routeVia, shortId, tunnelEnds, tunnelKind } from "../../graph/names";
 import { StandingMark, useStanding } from "../engagement/scope";
-import { EvidenceList, ReviewBar } from "../evidence/Evidence";
+import { Disputes, EvidenceList, ReviewBar } from "../evidence/Evidence";
+import { Notes } from "../evidence/Notes";
+import { OpenPorts } from "../evidence/Ports";
 import { RemoveButton } from "../record/RemoveRecord";
 import { useRecorder } from "../../state/recorder";
 import { useWorkspace, useWorkspacePath } from "../../state/workspace";
@@ -52,19 +54,28 @@ function Trust({ record }: { record: Provenance }) {
       <Fact name="Record">
         <TrustMark record={record} />
       </Fact>
-      <Fact name="Evidence">{record.evidence_source}</Fact>
-      <Fact name="Last seen">
-        <LastSeen record={record} />
+      <Fact name="Known">
+        <HowKnown record={record} />
       </Fact>
+      {record.last_observed_at && (
+        <Fact name="Last seen">
+          <LastSeen record={record} />
+        </Fact>
+      )}
     </>
   );
 }
 
-function Evidence({ id }: { id: string }) {
+function Evidence({ type, id }: { type: RecordType; id: string }) {
   return (
-    <Section title="What sources report">
-      <EvidenceList id={id} />
-    </Section>
+    <>
+      <Section title="Notes">
+        <Notes type={type} id={id} />
+      </Section>
+      <Section title="What sources report">
+        <EvidenceList id={id} />
+      </Section>
+    </>
   );
 }
 
@@ -143,6 +154,7 @@ function TunnelInspector({ tunnel, onSelect }: { tunnel: Tunnel; onSelect: Selec
         <h2 className="text-lg font-medium leading-snug">{tunnelEnds(tunnel, hostById)}</h2>
       </header>
       <ReviewBar item={{ type: "tunnel", id: tunnel.id }} record={tunnel} />
+      <Disputes id={tunnel.id} />
       <div className="flex flex-wrap gap-2">
         <button type="button" className={`btn ${tunnel.review_status === "discovered" ? "" : "btn-primary"}`} onClick={() => open({ form: "tunnel-state", id: tunnel.id })}>
           Report state
@@ -193,7 +205,7 @@ function TunnelInspector({ tunnel, onSelect }: { tunnel: Tunnel; onSelect: Selec
           Open in Dependencies
         </Link>
       </Section>
-      <Evidence id={tunnel.id} />
+      <Evidence type="tunnel" id={tunnel.id} />
     </>
   );
 }
@@ -216,6 +228,7 @@ function HostInspector({ id, onSelect }: { id: string; onSelect: Select }) {
         {!host.hostname && host.observed_name && <p className="muted">Hostname not identified</p>}
       </header>
       <ReviewBar item={{ type: "host", id }} record={host} />
+      <Disputes id={id} />
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn" onClick={() => open({ form: "host-edit", id })}>
           Edit
@@ -249,6 +262,9 @@ function HostInspector({ id, onSelect }: { id: string; onSelect: Select }) {
           <span className="break-all font-mono text-xs">{host.id}</span>
         </Fact>
       </Facts>
+      <Section title="Open ports">
+        <OpenPorts hostId={id} />
+      </Section>
       <Section title="Interfaces">
         {own.length === 0 && <p className="muted">None recorded.</p>}
         <ul className="space-y-2">
@@ -315,7 +331,7 @@ function HostInspector({ id, onSelect }: { id: string; onSelect: Select }) {
           </button>
         </Section>
       )}
-      <Evidence id={id} />
+      <Evidence type="host" id={id} />
     </>
   );
 }
@@ -336,6 +352,7 @@ function NetworkInspector({ id, onSelect }: { id: string; onSelect: Select }) {
         <p className="font-mono">{network.cidr}</p>
       </header>
       <ReviewBar item={{ type: "network", id }} record={network} />
+      <Disputes id={id} />
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn" onClick={() => open({ form: "network-edit", id })}>
           Edit
@@ -403,7 +420,7 @@ function NetworkInspector({ id, onSelect }: { id: string; onSelect: Select }) {
           </ul>
         </Section>
       )}
-      <Evidence id={id} />
+      <Evidence type="network" id={id} />
     </>
   );
 }
@@ -420,6 +437,7 @@ function InterfaceInspector({ id, onSelect }: { id: string; onSelect: Select }) 
         <h2 className="font-mono text-lg font-medium">{item.ip_address}</h2>
       </header>
       <ReviewBar item={{ type: "interface", id }} record={item} />
+      <Disputes id={id} />
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn" onClick={() => open({ form: "interface-edit", id })}>
           Edit
@@ -451,7 +469,7 @@ function InterfaceInspector({ id, onSelect }: { id: string; onSelect: Select }) 
           <span className="break-all font-mono text-xs">{item.id}</span>
         </Fact>
       </Facts>
-      <Evidence id={id} />
+      <Evidence type="interface" id={id} />
     </>
   );
 }
@@ -472,6 +490,7 @@ function RouteInspector({ id, onSelect }: { id: string; onSelect: Select }) {
         The host is configured to send traffic for this range here. That does not show that anything answers.
       </p>
       <ReviewBar item={{ type: "route", id }} record={route} />
+      <Disputes id={id} />
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn" onClick={() => open({ form: "route-edit", id })}>
           Edit
@@ -509,7 +528,7 @@ function RouteInspector({ id, onSelect }: { id: string; onSelect: Select }) {
           <span className="break-all font-mono text-xs">{route.id}</span>
         </Fact>
       </Facts>
-      <Evidence id={id} />
+      <Evidence type="route" id={id} />
     </>
   );
 }

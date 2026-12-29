@@ -143,6 +143,12 @@ backup made before the upgrade is only needed to get rid of what was recorded si
 Tunnels that were already disconnected raise their alerts when the backend first
 starts.
 
+## Version 1.0.0
+
+This migration, `7b3f9d20e6a1`, only adds two empty tables: operators' notes, and how the
+topology was arranged. No existing table is touched. Undoing it with `alembic downgrade`
+drops just those two, with the notes in them.
+
 ## The engagement
 
 **Edit engagement** on the Overview keeps the client, the dates, the rules and the
@@ -200,6 +206,17 @@ are enforced by the backend, whoever asks:
 - What a source reported cannot be removed, even after you confirm it, because
   that would erase where it came from.
 - A dependency can be corrected or removed at any time; its tunnels stay.
+
+## Report and export
+
+**Report** in the navigation makes the engagement report, JSON and CSV from the records
+as they are at that moment. Nothing is stored and nothing is sent. Tick under **Leave out**
+what the reader should not get; the report says on its first page what is missing.
+
+Leaving out MAC addresses also removes them from notes, evidence and the history.
+Host names, IP addresses and the name of the operation are always included, and a note
+can contain anything its author wrote. Read a report before passing it on: it holds
+everything needed to find the way through the client's network.
 
 ## The event log
 

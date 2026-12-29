@@ -104,17 +104,26 @@ computed when asked for; the answers are not stored.
 - **Dependencies.** `app/intelligence` finds every tunnel that depends on a given
   one, directly or through others.
 
+- **Reports and exports.** `app/reporting` reads the records once and writes them as
+  JSON, CSV or a page. Routes and weak points in a report come from the same engine
+  as those on the screen. What is left out is taken out of the data before anything
+  is written, and never only hidden.
+
 ## Interface
 
 A React application with workspaces for Overview, Topology, Hosts, Tunnels, Route
-Intelligence, Dependencies, Events and Discovery.
+Intelligence, Dependencies, Events, Discovery and Report.
 
 - `src/api` fetches. `src/graph` turns records into a graph, without React or a
   renderer. `src/render` draws a graph and reports clicks, and knows nothing of
   the API.
 - Routes, weak points and impact always come from the backend. The interface
   never works out a route itself.
-- The topology is drawn in 3D with WebGL, and in 2D with Cytoscape.js if the
+- Where things are drawn follows from the records alone: how many steps something is
+  from the operator, and which network it is on. There is no simulation, so the same
+  records always give the same picture, and 3D and 2D share it. What the operator
+  dragged, folded or turned is stored with the operation.
+- The topology is drawn in 3D with WebGL, using three.js directly, and in 2D with Cytoscape.js if the
   operator prefers it or the browser has no WebGL.
 - Selection and analysis are part of the address, so a view can be reloaded.
 - Every page of an operation shares one live connection, one list of alerts and one
@@ -135,6 +144,7 @@ Intelligence, Dependencies, Events and Discovery.
 | `backend/app/routing` | Route engine |
 | `backend/app/graph`, `intelligence` | Tunnel dependencies |
 | `backend/app/services` | Tunnel states, engagement, removal, archiving and deletion |
+| `backend/app/reporting` | The engagement report, JSON and CSV |
 | `backend/app/events` | Writing the event log, searching it, and the live feed |
 | `backend/app/maintenance` | Backup, restore and upgrade |
 | `backend/alembic` | Database migrations |

@@ -1,0 +1,80 @@
+:root { --ink: #1c0f0d; --quiet: #6b5a55; --rule: #dccfc7; --deep: #760d18; --crimson: #b3202a; --ember: #b84a12; --gold: #8a5c00; }
+* { box-sizing: border-box; }
+html { background: #efe8e0; }
+body { margin: 0; color: var(--ink); font: 14px/1.55 "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 56px 64px 72px; background: #fff; border-top: 6px solid var(--deep); }
+h1 { margin: 4px 0 28px; font-size: 38px; line-height: 1.15; font-weight: 600; letter-spacing: -0.01em; }
+h2 { margin: 0 0 18px; padding-bottom: 8px; border-bottom: 1px solid var(--deep); font-size: 22px; font-weight: 600; }
+h3 { margin: 28px 0 8px; font-size: 15px; font-weight: 600; }
+p { margin: 0 0 10px; max-width: 78ch; }
+.kind { margin: 0; color: var(--deep); font-weight: 600; }
+section { margin-top: 56px; }
+.number-of { display: inline-block; min-width: 30px; color: var(--deep); }
+.mono, .written { font-size: 12.5px; font-family: "IBM Plex Mono", Consolas, monospace; }
+.written { white-space: pre-wrap; font-family: inherit; font-size: inherit; overflow-wrap: anywhere; }
+.quiet { color: var(--quiet); }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px 32px; margin: 0; }
+.facts.wide { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 16px; }
+dt { color: var(--quiet); font-size: 12.5px; }
+dd { margin: 0; overflow-wrap: anywhere; }
+.notice { margin-top: 24px; padding-left: 12px; border-left: 3px solid var(--gold); }
+nav { margin-top: 40px; }
+nav ol { columns: 2; margin: 0; padding-left: 20px; }
+nav li { padding: 2px 0; }
+a { color: var(--ink); text-decoration-color: var(--deep); text-underline-offset: 3px; }
+.reading { margin-top: 40px; padding: 20px 24px; background: #faf6f1; border: 1px solid var(--rule); }
+.reading h2 { border: 0; padding: 0; margin-bottom: 10px; font-size: 15px; }
+.reading dl { margin: 0 0 8px; }
+.reading dl div { display: grid; grid-template-columns: 140px 1fr; padding: 3px 0; }
+.reading p { margin: 0; color: var(--quiet); }
+.state, time { white-space: nowrap; }
+.mark { white-space: nowrap; font-size: 12.5px; }
+.observed { color: var(--ember); } .by-hand { color: var(--ink); } .inferred { color: var(--deep); } .unverified { color: var(--gold); }
+.figures { display: grid; grid-template-columns: repeat(5, 1fr); margin-bottom: 20px; border: 1px solid var(--rule); }
+.figures div { padding: 14px 18px; border-left: 1px solid var(--rule); }
+.figures div:first-child { border-left: 0; }
+.figures strong { display: block; font-size: 28px; line-height: 1.2; font-weight: 600; }
+.figures span { color: var(--quiet); font-size: 12.5px; }
+ul { margin: 0 0 12px; padding-left: 18px; }
+.points li { margin-bottom: 8px; max-width: 84ch; }
+.scroll { overflow-x: auto; margin-bottom: 12px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { padding: 6px 14px 6px 0; border-bottom: 1px solid var(--deep); color: var(--quiet); font-size: 12px; font-weight: 500; text-align: left; vertical-align: bottom; }
+td { padding: 7px 14px 7px 0; border-bottom: 1px solid var(--rule); vertical-align: top; overflow-wrap: anywhere; }
+td:last-child, th:last-child { padding-right: 0; }
+tr:has(> td .state) td:nth-child(2) { min-width: 150px; }
+.steps td:first-child { width: 26px; color: var(--quiet); }
+.steps td:nth-child(2) { width: 52%; }
+.aside { color: var(--quiet); font-size: 12.5px; }
+.flag { padding: 0 5px; border: 1px solid var(--gold); color: var(--gold); font-size: 11.5px; }
+.state, .outcome, .severity { font-weight: 600; }
+.state.connected, .outcome.reachable { color: var(--ember); }
+.state.disconnected, .outcome.unreachable, .severity.critical { color: var(--crimson); }
+.state.unknown, .outcome.uncertain, .outcome.port_only, .outcome.partial, .severity.warning { color: var(--gold); }
+.route { margin-top: 24px; }
+.note { margin: 10px 0; padding-left: 12px; border-left: 3px solid var(--ink); }
+.note p { margin: 0; }
+footer { margin-top: 64px; padding-top: 12px; border-top: 1px solid var(--rule); color: var(--quiet); font-size: 12px; }
+.picture { margin: 0; }
+.drawing { display: block; width: 100%; height: auto; font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; }
+figcaption { margin-top: 10px; color: var(--quiet); font-size: 12.5px; }
+.net { fill: #faf6f1; stroke: var(--deep); } .net.loose { fill: none; stroke: var(--rule); stroke-dasharray: 4 4; }
+.net-name { font-size: 12.5px; font-weight: 600; fill: var(--ink); } .host-name { font-size: 11.5px; font-weight: 500; fill: var(--ink); }
+.small { font-size: 10px; font-family: "IBM Plex Mono", Consolas, monospace; fill: var(--quiet); }
+.host { fill: #fff; stroke: #b9a69c; } .host.pivot { stroke: var(--ember); stroke-width: 1.75; } .host.start { stroke: var(--ink); stroke-width: 2; }
+.host.important { stroke: var(--gold); stroke-width: 2.5; }
+.attached { fill: none; stroke: #b9a69c; stroke-width: 1; }
+.tunnel { fill: none; stroke-width: 2; stroke: var(--ember); }
+.tunnel.reachable { stroke-dasharray: 9 4; } .tunnel.unknown { stroke: var(--quiet); stroke-dasharray: 2 4; } .tunnel.disconnected { stroke: var(--crimson); stroke-dasharray: 5 6; }
+.sign { fill: #fff; stroke: var(--ember); stroke-width: 1.5; } .sign.unknown { stroke: var(--quiet); } .sign.disconnected { stroke: var(--crimson); }
+.number { font-size: 9px; font-weight: 600; text-anchor: middle; fill: var(--ink); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 22px; margin: 14px 0 0; padding: 0; list-style: none; font-size: 12.5px; }
+.legend li { display: flex; align-items: center; gap: 8px; }
+@media (max-width: 760px) { main { padding: 32px 20px; } .figures, .facts.wide { grid-template-columns: 1fr 1fr; } nav ol { columns: 1; } }
+@media print {
+  @page { margin: 16mm 14mm; }
+  html { background: #fff; } main { max-width: none; padding: 0; border: 0; }
+  body { font-size: 10pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  h2, h3 { break-after: avoid; } tr, .note, .figures { break-inside: avoid; } thead { display: table-header-group; } .scroll { overflow: visible; }
+  #topology { break-before: page; }
+}

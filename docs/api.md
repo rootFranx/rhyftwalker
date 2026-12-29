@@ -1,6 +1,6 @@
 # API reference
 
-Version 0.7.0. All endpoints are under `/api/v1`. With `RHYFTWALKER_API_DOCS=true`
+Version 1.0.0. All endpoints are under `/api/v1`. With `RHYFTWALKER_API_DOCS=true`
 the backend also serves interactive documentation at `/docs`.
 
 These rules hold everywhere, and are not repeated below:
@@ -65,11 +65,45 @@ These rules hold everywhere, and are not repeated below:
 ## Removing records
 
 - `GET /records/{type}/{id}/removal` -> `{"name", "also_removes": [...],
-  "blockers": [str, ...]}`. `type` is `host`, `network`, `interface`,
+  "blockers": [str, ...], "notes": int}`. `type` is `host`, `network`, `interface`,
   `tunnel` or `route`.
 - `DELETE /records/{type}/{id}` -- `204`, or `409` with the reasons. Only for
   records entered by hand that nothing else refers to; the rules are in
   [operations.md](operations.md).
+
+## Notes
+
+What an operator wrote about a record. Archived operations refuse changes.
+
+- `POST /notes` -- `{"entity_type": "host"|"network"|"interface"|"tunnel"|"route",
+  "entity_id": uuid, "body": str}` (at most 10,000 characters) -> `201`.
+- `GET /notes?operation_id=<uuid>&entity_id=<uuid, optional>`.
+- `PATCH /notes/{id}` -- `body`. `DELETE /notes/{id}` -- `204`.
+
+## Arrangement of the topology
+
+Where things were put, not what is known about them, so it is not logged.
+
+- `GET /operations/{id}/layout` -> `{"pins", "folded", "camera"}`. `folded` and
+  `camera` are null until something was folded or the view was turned.
+- `PATCH /operations/{id}/layout` -- any of the three; each replaces what was there.
+
+## Report and export
+
+Reading only, so they also work on an archived operation. All take `leave_out`, which
+may be repeated: `client`, `notes`, `people`, `mac`, `evidence`, `events`. A field left
+out is absent, not blank, and the answer lists what was left out.
+
+- `GET /operations/{id}/report` -- the engagement report, one HTML page.
+- `GET /operations/{id}/export` -- JSON with `format`, `format_version`, `made_at`,
+  `latest_event_id`, `counts` and every record under the ids used everywhere else in
+  this API. Rejected records are only counted.
+- `GET /operations/{id}/export/{table}.csv` -- `hosts`, `networks`, `interfaces`,
+  `tunnels`, `routes`, `dependencies`, `ports`, `notes` or `events`. A value that a
+  spreadsheet would run as a formula gets a leading `'`. A table that `leave_out`
+  names is `422`.
+
+How connected tools are reached, and their error messages, are never included.
 
 ## Hosts
 

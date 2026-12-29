@@ -1,4 +1,5 @@
 import type { Provenance } from "../api/types";
+import { words } from "../graph/names";
 import { Time } from "./common";
 
 /** Filled once an operator vouches for it, hollow until then. Always shape plus word. */
@@ -29,5 +30,21 @@ export function LastSeen({ record }: { record: Provenance }) {
     <Time value={record.last_observed_at} age />
   ) : (
     <span className="muted">entered by hand</span>
+  );
+}
+
+/** How a record is known, in a sentence, so nobody takes a report for a fact somebody checked. */
+export function HowKnown({ record }: { record: Provenance }) {
+  if (record.last_observed_at === null) {
+    return <>entered by hand{record.evidence_source !== "manual" && `, from ${record.evidence_source}`}</>;
+  }
+  return (
+    <>
+      reported by {record.evidence_source}, {record.review_status === "discovered" ? "not confirmed by anyone" : "confirmed by an operator"}
+      {record.is_stale && <span className="block text-gold">Not seen by any source lately, so it may have changed.</span>}
+      {record.confirmed_fields.length > 0 && (
+        <span className="muted block">Set by hand: {record.confirmed_fields.map((field) => words(field.replace(/_id$/, ""))).join(", ")}</span>
+      )}
+    </>
   );
 }

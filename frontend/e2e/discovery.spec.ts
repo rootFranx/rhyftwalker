@@ -161,6 +161,9 @@ test("a connected tool's tunnel appears on the open topology and follows its sta
 test("3D: kinds, states and single segments can be hidden and brought back in place", async ({ page, lab }) => {
   await visitCanvas(page, lab, "topology");
   const at = (id: string) => page.evaluate((key) => window.__RHYFT_E2E__!.screenPosition!(key), id);
+  // The line that tells of the lost tunnel makes the canvas smaller, and it fits itself again.
+  await expect(page.getByRole("button", { name: "Acknowledge", exact: true })).toBeVisible();
+  await page.waitForTimeout(500);
   const before = await at(`network:${lab.networks.dmz}`);
   await page.getByText("Filter", { exact: true }).click();
   await page.screenshot(shot("topology-3d-filter"));
