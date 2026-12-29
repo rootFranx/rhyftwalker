@@ -328,6 +328,54 @@ def test_merging_networks(api, observe) -> None:
     assert "different ranges" in api.post(f"/networks/{keep}/merge", 409, duplicate_id=other)["detail"]
 
 
+def address(api: Api, host: str, network: str, ip: str) -> str:
+    return api.post("/network-interfaces", host_id=host, network_id=network, ip_address=ip)["id"]
+
+
+def test_merging_hosts_and_then_their_networks_leaves_each_address_once(api, observe) -> None:
+    office = api.network("10.0.0.0/24", label="office")
+    keep, other = api.host("web-01"), api.host("other")
+    recorded = address(api, keep, office, "10.0.0.5")
+    api.post("/notes", entity_type="interface", entity_id=recorded, body="from the plan")
+    observe(**web(mac="00:1b:21:00:00:07"))
+    duplicate = next(h["id"] for h in api.get("/hosts") if h["hostname"] == "web")
+    seen_on = next(n["id"] for n in api.get("/networks") if n["label"] is None)
+    [seen] = [i for i in api.get("/network-interfaces") if i["network_id"] == seen_on]
+    api.post("/notes", entity_type="interface", entity_id=seen["id"], body="from the scan")
+    # The same address on another host, and another address on the same one, are not duplicates.
+    address(api, other, seen_on, "10.0.0.5")
+    address(api, keep, seen_on, "10.0.0.6")
+    api.post(f"/hosts/{keep}/merge", duplicate_id=duplicate)
+    api.post(f"/networks/{office}/merge", duplicate_id=seen_on)
+
+    interfaces = api.get("/network-interfaces")
+    assert {i["network_id"] for i in interfaces} == {office}
+    assert sorted((i["host_id"], i["ip_address"]) for i in interfaces) == sorted(
+        [(keep, "10.0.0.5"), (keep, "10.0.0.6"), (other, "10.0.0.5")]
+    )
+    # The one kept has what both knew, and everything said about either.
+    kept = api.one("/network-interfaces", recorded)
+    assert (kept["interface_name"], kept["mac_address"]) == ("eth0", "00:1b:21:00:00:07")
+    assert kept["last_observed_at"] == seen["last_observed_at"] and kept["review_status"] == "confirmed"
+    assert len(api.get("/observations", entity_id=recorded)) == 1
+    assert {n["body"] for n in api.get("/notes") if n["entity_id"] == recorded} == {"from the plan", "from the scan"}
+    [event] = [e for e in api.events("records_merged") if e["entity_type"] == "network"]
+    assert [i["id"] for i in event["payload"]["merged_interfaces"]] == [seen["id"]]
+    # Seen again, it is recognised and not recorded a second time.
+    assert observe(minutes=1, **web(mac="00:1b:21:00:00:07"))["created"] == 0
+    assert len(api.get("/network-interfaces")) == 3
+
+
+def test_merging_networks_does_not_hide_an_address_behind_a_rejected_one(api, observe) -> None:
+    observe(**web())
+    [rejected] = api.get("/network-interfaces")
+    api.review("reject", "interface", rejected["id"])
+    other = api.network("10.0.0.0/24", label="office")
+    live = address(api, rejected["host_id"], other, "10.0.0.5")
+    api.post(f"/networks/{rejected['network_id']}/merge", duplicate_id=other)
+    assert [i["id"] for i in api.get("/network-interfaces")] == [live]
+
+
 def test_moving_an_interface_to_another_network_sticks(api, observe) -> None:
     observe(**web())
     right = api.network("10.0.0.0/24", label="the right one")

@@ -294,11 +294,11 @@ export default function TopologyPage() {
             <Finder onSelect={find} />
             <FilterMenu hidden={hidden} left={shown.nodes.length} total={graph.nodes.length} onChange={(value) => update({ hide: value })} />
             <ArrangeMenu
-              canvas={canvas.current}
               use3D={use3D}
               networks={grouped.length}
               folded={grouped.filter((id) => folded.has(id)).length}
               pinned={pinned.size}
+              onLookFrom={(where) => canvas.current?.lookFrom?.(where)}
               onFoldAll={(all) => fold(all ? grouped : [])}
               onRelease={() => change({ pins: {} })}
             />

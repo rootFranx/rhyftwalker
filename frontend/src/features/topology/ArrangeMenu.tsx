@@ -1,27 +1,26 @@
 import { Menu } from "../../components/Menu";
-import type { CanvasHandle } from "../../render/canvas";
 
 interface Props {
-  canvas: CanvasHandle | null;
   use3D: boolean;
   /** Networks with hosts on them, and how many of those are folded. */
   networks: number;
   folded: number;
   pinned: number;
+  onLookFrom: (where: "front" | "above") => void;
   onFoldAll: (fold: boolean) => void;
   onRelease: () => void;
 }
 
 /** How the picture is arranged and looked at. None of it changes a record. */
-export function ArrangeMenu({ canvas, use3D, networks, folded, pinned, onFoldAll, onRelease }: Props) {
+export function ArrangeMenu({ use3D, networks, folded, pinned, onLookFrom, onFoldAll, onRelease }: Props) {
   return (
     <Menu label="Arrange" panel="left-0 w-60 space-y-4 p-4">
         {use3D && (
           <fieldset className="space-y-1.5">
             <legend className="muted mb-1.5 text-xs">Look from</legend>
             <div className="grid grid-cols-2 gap-1.5">
-              <button type="button" className="btn" onClick={() => canvas?.lookFrom?.("front")}>The front</button>
-              <button type="button" className="btn" onClick={() => canvas?.lookFrom?.("above")}>Above</button>
+              <button type="button" className="btn" onClick={() => onLookFrom("front")}>The front</button>
+              <button type="button" className="btn" onClick={() => onLookFrom("above")}>Above</button>
             </div>
           </fieldset>
         )}

@@ -94,6 +94,65 @@ test("3d: the view opens from where it was last looked at", async ({ page, lab, 
   expect(near(again, turned, 4), JSON.stringify([turned, again])).toBe(true);
 });
 
+/** Chooses it as a person would, and returns once the view has arrived and is saved. */
+async function lookFrom(page: Page, request: APIRequestContext, lab: Lab, where: "The front" | "Above") {
+  const hosts = Object.values(lab.hosts).map((id) => `host:${id}`);
+  const before = await Promise.all(hosts.map((id) => at(page, id)));
+  const button = page.getByRole("button", { name: where, exact: true });
+  if (!(await button.isVisible())) await page.getByText("Arrange", { exact: true }).click();
+  await button.click();
+  // The direction it is seen from. Nothing is saved for the front, because that is where it opens.
+  await expect
+    .poll(async () => {
+      const { camera } = await saved(request, lab);
+      if (!camera) return "The front";
+      const [x, y, z] = camera.position.map((part: number, n: number) => part - camera.target[n]);
+      return y / Math.hypot(x, y, z) > 0.999 ? "Above" : "elsewhere";
+    }, { message: `seen from: ${where}` })
+    .toBe(where);
+  await still(page, hosts[0]);
+  const after = await Promise.all(hosts.map((id) => at(page, id)));
+  expect(after.some((point, n) => point && !(before[n] && near(point, before[n], 10))), "what is drawn moved").toBe(true);
+  return after;
+}
+
+test("3d: the front and above work on a view that was only just opened", async ({ page, lab, request }) => {
+  await visitCanvas(page, lab, "topology");
+  await still(page, `host:${lab.hosts.dc}`);
+  const opening = await Promise.all(Object.values(lab.hosts).map((id) => at(page, `host:${id}`)));
+  await lookFrom(page, request, lab, "Above");
+  const front = await lookFrom(page, request, lab, "The front");
+  front.forEach((point, n) => expect(near(point!, opening[n]!), "the front is where it opens").toBe(true));
+});
+
+const ASIDE = { position: [420, 160, 60], target: [60, 0, 0] };
+const FIRST: Record<string, (page: Page) => Promise<unknown>> = {
+  "a saved view is restored": async () => undefined,
+  "the window changes size": (page) => page.setViewportSize({ width: 1180, height: 760 }),
+  "2D and back": async (page) => {
+    await page.getByRole("button", { name: "2D", exact: true }).click();
+    await expect(page.getByTestId("graph-2d")).toBeVisible();
+    await page.getByRole("button", { name: "3D", exact: true }).click();
+    await expect(page.getByTestId("topology-3d")).toBeVisible();
+  },
+  "folding and unfolding": async (page) => {
+    await page.getByText("Arrange", { exact: true }).click();
+    await page.getByRole("button", { name: "Fold all", exact: true }).click();
+    await page.getByRole("button", { name: "Unfold all" }).click();
+  },
+};
+for (const [name, first] of Object.entries(FIRST)) {
+  test(`3d: the front and above work after ${name}`, async ({ page, lab, request }) => {
+    await request.patch(`${API}/operations/${lab.op}/layout`, { data: { camera: ASIDE } });
+    await visitCanvas(page, lab, "topology");
+    await first(page);
+    await settle(page);
+    await lookFrom(page, request, lab, "The front");
+    await lookFrom(page, request, lab, "Above");
+    await lookFrom(page, request, lab, "The front");
+  });
+}
+
 test("3d: a canvas that changes size does not count as looking elsewhere", async ({ page, lab, request }) => {
   await visitCanvas(page, lab, "topology");
   await settle(page);

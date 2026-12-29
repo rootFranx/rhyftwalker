@@ -256,6 +256,21 @@ def merge_networks(session: Session, keep: Network, duplicate: Network) -> None:
         raise ReviewError(f"{keep.cidr} and {duplicate.cidr} are different ranges.")
     lock_operation(session, keep.operation_id)
     name = f"{duplicate.label} ({duplicate.cidr})" if duplicate.label else duplicate.cidr
+    # Merging two hosts leaves their addresses apart while the networks are. An address
+    # that was rejected does not swallow one that was not.
+    def same(item: NetworkInterface) -> tuple[uuid.UUID, str, bool]:
+        return item.host_id, item.ip_address, item.review_status is ReviewStatus.REJECTED
+
+    already = select(NetworkInterface).where(NetworkInterface.network_id == keep.id)
+    kept = {same(item): item for item in session.scalars(already)}
+    merged_interfaces: list[dict[str, Any]] = []
+    for item in session.scalars(
+        select(NetworkInterface).where(NetworkInterface.network_id == duplicate.id)
+    ).all():
+        twin = kept.get(same(item))
+        if twin is not None:
+            merged_interfaces.append(snapshot_of(item))
+            _absorb(session, EntityType.INTERFACE, twin, item)
     referring: tuple[Any, ...] = (NetworkInterface, RoutingEntry, DiscoveryScope)
     for model in referring:
         users: list[Any] = list(session.scalars(select(model).where(model.network_id == duplicate.id)))
@@ -271,4 +286,5 @@ def merge_networks(session: Session, keep: Network, duplicate: Network) -> None:
     record_entity_event(
         session, keep.operation_id, "records_merged", EntityType.NETWORK, keep, EventSource.USER,
         merged_id=duplicate_id, merged_name=name, merged_record=merged_record,
+        merged_interfaces=merged_interfaces,
     )  # fmt: skip
