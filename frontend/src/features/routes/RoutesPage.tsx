@@ -7,7 +7,7 @@ import { HostPicker } from "../../components/form";
 import { hostName, networkName, placeName, tunnelEnds, tunnelKind } from "../../graph/names";
 import { useRecorder } from "../../state/recorder";
 import { useViewParams, useWorkspace, useWorkspacePath } from "../../state/workspace";
-import { OUTCOME, OutcomeMark, Reasons, RouteLine, Standing, Steps } from "./parts";
+import { OUTCOME, OutcomeMark, outcomeName, Reasons, RouteLine, Standing, Steps } from "./parts";
 
 const LIMITS = [3, 5, 10, 20];
 const OUTCOMES = Object.keys(OUTCOME) as Outcome[];
@@ -95,7 +95,7 @@ function Destinations({ from }: { from: string }) {
     ...reach.data.hosts.map((item) => row(item, "Host", hostName(hostById.get(item.id)), item.id)),
   ].filter(({ to }) => to !== from);
   const others = rows.filter((r) => r.kind === "Host");
-  const reached = others.filter(({ item }) => item.outcome !== "unreachable");
+  const complete = others.filter(({ item }) => item.outcome === "reachable");
   const needle = query.trim().toLowerCase();
   const shown = rows
     .filter((r) => (!only || r.item.outcome === only) && r.name.toLowerCase().includes(needle))
@@ -109,7 +109,7 @@ function Destinations({ from }: { from: string }) {
   return (
     <section aria-labelledby="destinations-heading">
       <h3 id="destinations-heading" className="heading mb-3">
-        {placeName(from, hostById, networkById)} reaches {reached.length} of {others.length} {from.startsWith("network:") ? "hosts" : "other hosts"}
+        {placeName(from, hostById, networkById)} has complete routes to {complete.length} of {others.length} {from.startsWith("network:") ? "hosts" : "other hosts"}
       </h3>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <input type="search" aria-label="Filter destinations" placeholder="Filter by name or range" className="field w-56" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -144,7 +144,7 @@ function Destinations({ from }: { from: string }) {
                   </button>
                 </td>
                 <td className="py-2.5 pr-6">
-                  <OutcomeMark outcome={item.outcome} />
+                  <OutcomeMark outcome={item.outcome} label={outcomeName(item.outcome, item.certain)} />
                   {item.ports.length > 0 && <span className="ml-2 font-mono text-xs">{item.ports.join(", ")}</span>}
                 </td>
                 <td className="py-2.5 pr-6">{item.outcome === "unreachable" ? "" : via(item) || <span className="muted">no tunnel</span>}</td>
@@ -170,7 +170,7 @@ function RouteItem({ route, title, open, link }: { route: ExplainedRoute; title:
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <p className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
           <span className="font-medium">{title}</span>
-          <OutcomeMark outcome={route.outcome} />
+          <OutcomeMark outcome={route.outcome} label={outcomeName(route.outcome, !route.steps.some((step) => step.doubts.length > 0))} />
           <span>{route.carries}</span>
         </p>
         <Link className="link" to={link}>

@@ -8,6 +8,7 @@ import { HostPicker } from "../../components/form";
 import { hostName, tunnelEnds, tunnelKind } from "../../graph/names";
 import { STATE_COLOR } from "../../render/palette";
 import { IntegrationMark } from "../discovery/ToolsPanel";
+import { countOf, ReachCounts } from "../routes/reach";
 import { useRecorder } from "../../state/recorder";
 import { useViewParams, useWorkspace, useWorkspacePath } from "../../state/workspace";
 import { describeEvent, namesInLog } from "../events/describe";
@@ -125,13 +126,9 @@ function Vantage() {
   const reach = useReach(from);
   const spof = useWeakPoints(from, null);
 
-  const outcomes = new Map(reach.data?.hosts.map((item) => [item.id, item.outcome]));
-  const cutOff = others.filter((id) => outcomes.get(id) === "unreachable");
-  const count = (outcome: string) => others.filter((id) => outcomes.get(id) === outcome).length;
-  const caveats = [
-    count("uncertain") && `${count("uncertain")} not for certain`,
-    count("port_only") && `${count("port_only")} on a single port`,
-  ].filter(Boolean);
+  const items = reach.data?.hosts.filter((item) => item.id !== from) ?? [];
+  const cutOff = items.filter((item) => item.outcome === "unreachable").map((item) => item.id);
+  const complete = countOf(items, "reachable");
   const weakest = spof.data
     ? [
         ...spof.data.single_point_of_failure_hosts.map((item) => ({
@@ -163,16 +160,16 @@ function Vantage() {
       {reach.data && (
         <div>
           <p className="text-3xl font-medium tracking-tight">
-            {others.length - cutOff.length} of {plural(others.length, "other host")}
+            {complete} of {plural(others.length, "other host")}
           </p>
           <p className="muted mt-1">
             {others.length === 0
               ? "Record more hosts to see what this one reaches."
-              : cutOff.length === 0
-                ? "A route to every recorded host is on record."
-                : "By recorded networks, routes and tunnels."}
-            {caveats.length > 0 && ` Of these, ${caveats.join(" and ")}.`}
+              : complete === others.length
+                ? "A complete route to every recorded host is on record."
+                : `${complete === 1 ? "has" : "have"} a complete route, by recorded networks, routes and tunnels.`}
           </p>
+          {complete < others.length && <ReachCounts items={items} />}
           {cutOff.length > 0 && (
             <p className="mt-3 leading-relaxed">
               Cut off:{" "}

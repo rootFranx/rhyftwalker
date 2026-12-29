@@ -193,21 +193,25 @@ class Explainer:
             return "port_only"
         if any(self.doubts(move) for move in path):
             return "uncertain"
-        return "partial" if any(move.part for move in path) else "reachable"
+        return "reachable"
 
-    def route(self, path: list[Move], source: RoutePlace) -> ExplainedRoute:
+    def route(self, path: list[Move], source: RoutePlace, missing: Optional[str] = None) -> ExplainedRoute:
+        """`missing` says which part of a network this route does not lead to."""
         moves = [move for move in path if move.kind]
         steps: list[RouteStep] = []
         for move in moves:
             steps.append(self.step(move, steps[-1].to if steps else source))
+        outcome = self.outcome(path)
+        if missing is not None and steps:
+            steps[-1].restrictions.append(missing)
+            outcome = "partial" if outcome == "reachable" else outcome
         trust = weakest([self.standing(move) for move in moves]) if moves else Standing(Basis.CONFIGURED, Freshness.UNDATED, None)
         carried = [move.tunnel.capability for move in moves if move.tunnel]
         end = path[-1].target if path else None
         port = None
         carries = "Any traffic"
         if end is not None and end[0] == "port":
-            forward = next((m.forward for m in reversed(moves) if m.forward), None)
-            port = port_name(forward)
+            port = port_name(Forward(end[3], end[4]) if end[3] else None)
             carries = f"Only {port}"
         elif Capability.PROXY in carried or Capability.PORT in carried:
             carries = "TCP connections only"
@@ -215,6 +219,6 @@ class Explainer:
             carries = "Not recorded"
         key = hashlib.sha256(repr(signature(path)).encode()).hexdigest()[:16]
         return ExplainedRoute(
-            key=key, outcome=self.outcome(path), steps=steps, basis=trust.basis, freshness=trust.freshness,
+            key=key, outcome=outcome, steps=steps, basis=trust.basis, freshness=trust.freshness,
             as_of=trust.as_of, carries=carries, port=port,
         )  # fmt: skip

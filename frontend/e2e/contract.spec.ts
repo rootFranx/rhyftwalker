@@ -50,7 +50,7 @@ test("the running backend returns exactly the fields the interface expects", asy
   const reach = await get(`/routes/reach?${q}&source=host:${lab.hosts.operator}`);
   expect(fields(reach)).toEqual(keys<Api.RouteReach>("source", "hosts", "networks"));
   expect(fields(reach.hosts[0])).toEqual(
-    keys<Api.ReachItem>("id", "outcome", "basis", "freshness", "as_of", "tunnel_ids", "ports"),
+    keys<Api.ReachItem>("id", "outcome", "certain", "basis", "freshness", "as_of", "tunnel_ids", "ports"),
   );
   const trace = await get(`/routes/trace?${q}&source=host:${lab.hosts.operator}&destination=host:${lab.hosts.files}`);
   expect(fields(trace)).toEqual(

@@ -18,7 +18,11 @@ const tone = (id: string) => screen.getByTestId(id).dataset.tone;
 describe("workspaces", () => {
   it("Overview reports reach and what would be lost", async () => {
     open("overview");
-    expect(await screen.findByText("2 of 2 other hosts")).toBeVisible();
+    // db is only behind one open port, which is no route to the host.
+    expect(await screen.findByText("1 of 2 other hosts")).toBeVisible();
+    const kinds = within(screen.getByRole("list", { name: "Hosts by kind of route" }));
+    expect(kinds.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Complete route: 1", "Single port only: 1"]);
+    expect(screen.queryByText(/every recorded host/)).not.toBeInTheDocument();
     expect(await screen.findByText("Tunnel pivot → db")).toBeVisible();
     expect(screen.getByText("3 hosts, 2 networks, 3 tunnels and 1 dependency recorded")).toBeVisible();
   });
@@ -117,13 +121,40 @@ describe("workspaces", () => {
 
   it("Route Intelligence lists what can be reached, and how far each can be trusted", async () => {
     open("routes?from=operator");
-    expect(await screen.findByText("operator reaches 2 of 2 other hosts")).toBeVisible();
+    expect(await screen.findByText("operator has complete routes to 1 of 2 other hosts")).toBeVisible();
     expect(screen.getByRole("row", { name: /db single port tcp\/443/ })).toBeVisible();
     expect(screen.getByRole("row", { name: /branch A \(192.168.1.0\/24\) uncertain/ })).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "no route 1" }));
     expect(screen.queryByRole("row", { name: /db single port/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Trace to branch B (192.168.1.0/24)" }));
     await waitFor(() => expect(traces.at(-1)).toContain("destination=network%3An2"));
+  });
+
+  it("Hosts keeps full, uncertain, single-port and missing routes apart", async () => {
+    const extra = ["files", "web", "vault"].map((id) => ({ ...lab.hosts[2], id, hostname: id }));
+    lab.hosts.push(...extra);
+    const item = (id: string, outcome: string, certain: boolean, ports: string[] = []) => ({
+      id, outcome, certain, basis: "configured", freshness: "undated", as_of: null, tunnel_ids: [], ports,
+    });
+    server.use(
+      http.get(`${API}/routes/reach`, () =>
+        HttpResponse.json({
+          source: { type: "host", id: "operator", name: "operator" },
+          hosts: [
+            item("operator", "reachable", true), item("pivot", "reachable", true), item("db", "port_only", true, ["tcp/443"]),
+            item("files", "port_only", false, ["udp/53"]), item("web", "uncertain", false), item("vault", "unreachable", false),
+          ],
+          networks: [],
+        }),
+      ),
+    );
+    open("hosts?sel=host:operator");
+    const section = within(await screen.findByRole("region", { name: "Complete routes to 1 of 5 other hosts" }));
+    const group = (name: string) => section.getByText(name).closest("dt")?.nextElementSibling?.textContent;
+    expect(group("Complete route: 1")).toBe("pivot");
+    expect(group("Uncertain: 1")).toBe("web");
+    expect(group("Single port only: 2")).toBe("dbtcp/443filesudp/53, uncertain");
+    expect(group("No route: 1")).toBe("vault");
   });
 
   it("asks about routes again only when a record changed", async () => {

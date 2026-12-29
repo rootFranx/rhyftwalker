@@ -208,6 +208,8 @@ export interface RouteTrace {
 export interface ReachItem {
   id: string;
   outcome: Outcome;
+  /** False when something on the way is in doubt. A single port says it nowhere else. */
+  certain: boolean;
   basis: Basis | null;
   freshness: Freshness | null;
   as_of: string | null;

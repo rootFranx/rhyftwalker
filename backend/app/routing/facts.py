@@ -42,6 +42,12 @@ class Range:
     def holds_address(self, address: "Address") -> bool:
         return self.version == address.version and self.low <= address.value <= self.high
 
+    @property
+    def text(self) -> str:
+        """"10.5.0.0/25", or just the address when it is one."""
+        low = ipaddress.IPv4Address(self.low) if self.version == 4 else ipaddress.IPv6Address(self.low)
+        return str(low) if self.low == self.high else f"{low}/{self.length}"
+
 
 @dataclass(frozen=True, slots=True)
 class Address:
@@ -90,6 +96,8 @@ class Forward:
     address: Optional[Address] = None
     #: Set when it was given as a name instead of an address.
     name: Optional[str] = None
+    #: Which loopback address of the far end, if that was given.
+    local: Optional[Address] = None
 
 
 @dataclass(eq=False, slots=True)
@@ -140,6 +148,20 @@ class TunnelFact:
     forward: Optional[Forward] = None
 
     @property
+    def transport(self) -> Optional[str]:
+        """The only protocol it carries. None when it carries any, or nobody said."""
+        if self.capability is Capability.PROXY:
+            return "tcp"
+        if self.capability is Capability.PORT:
+            return self.forward.protocol if self.forward else transport_of(self.protocol)
+        return None
+
+    @property
+    def listens(self) -> bool:
+        """Whether connections are made to it, instead of packets being routed into it."""
+        return self.capability in (Capability.PROXY, Capability.PORT)
+
+    @property
     def kind(self) -> str:
         """"chisel socks :1080/tcp", as the interface names it."""
         listener = f" :{self.listener_port}" if self.listener_port else ""
@@ -171,8 +193,9 @@ class EntryFact:
 class Area:
     """Addresses of one network that every recorded routing table treats alike.
 
-    Usually the whole network. One that some table splits, by routing part of it
-    elsewhere, is handled address by address.
+    Usually the whole network. When some table sends part of it elsewhere, each
+    such part is an area of its own, and so is every recorded address. The
+    `whole` one then stands for what is left.
     """
 
     network: str
@@ -207,8 +230,14 @@ def parse_forward(value: Optional[str], protocol: Optional[str] = None) -> Optio
         local = host.lower() in ("", "localhost")
         return Forward(int(found["port"]), kind, name=None if local else host)
     parsed = ipaddress.ip_address(address.text)
-    itself = parsed.is_loopback or parsed.is_unspecified
-    return Forward(int(found["port"]), kind, address=None if itself else address)
+    if parsed.is_loopback or parsed.is_unspecified:
+        return Forward(int(found["port"]), kind, local=address if parsed.is_loopback else None)
+    return Forward(int(found["port"]), kind, address=address)
+
+
+def transport_of(protocol: Optional[str]) -> Optional[str]:
+    """"tcp" or "udp" out of what a tool or a person wrote, such as "tcp4"."""
+    return next((kind for kind in ("tcp", "udp") if (protocol or "").lower().startswith(kind)), None)
 
 
 def _capability(type_: TunnelType, technology: TunnelTechnology, listens: bool) -> Capability:
@@ -277,15 +306,21 @@ class Facts:
         for found in starts.values():
             found.sort()
         self.areas_of: dict[str, list[Area]] = {}
+        #: Of networks some table splits, the parts it treats differently.
+        self.parts_of: dict[str, list[Area]] = {}
         self._split: set[str] = set()
         for network in self.networks.values():
             own, members = network.range, self.members_of.get(network.id, [])
             inside = starts[own.version]
             at = bisect.bisect_left(inside, (own.low, 0))
-            split = False
-            while at < len(inside) and inside[at][0] <= own.high and not split:
-                split = inside[at][1] > own.length
+            bits = 32 if own.version == 4 else 128
+            parts = []
+            while at < len(inside) and inside[at][0] <= own.high:
+                low, length = inside[at]
+                if length > own.length:
+                    parts.append(Range(own.version, low, low + (1 << (bits - length)) - 1, length))
                 at += 1
+            split = bool(parts)
             if split:
                 self._split.add(network.id)
             regular = [m for m in members if own.holds_address(m.address)]
@@ -295,6 +330,10 @@ class Facts:
             for member in alone:
                 by_address[member.address.value].append(member)
             areas += [Area(network.id, same[0].address.range, same, whole=False) for same in by_address.values()]
+            if split:
+                known = {area.range: area for area in areas}
+                self.parts_of[network.id] = [known.get(p) or Area(network.id, p, [], whole=False) for p in parts]
+                areas += [area for area in self.parts_of[network.id] if area.range not in known]
             self.areas_of[network.id] = areas
         #: By range, then by network: the same range can belong to many networks.
         self.areas_by_range: dict[Range, dict[str, Area]] = defaultdict(dict)
@@ -325,7 +364,7 @@ class Facts:
         """The area an address of this network falls in. New when none is recorded for it."""
         whole, *single = self.areas_of[network]
         for area in single:
-            if area.range.low == address.value:
+            if area.range == address.range:
                 return area
         return Area(network, address.range, [], whole=False) if network in self._split else whole
 

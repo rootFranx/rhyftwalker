@@ -9,9 +9,10 @@ from typing import Literal, Optional
 from sqlalchemy.orm import Session
 
 from app.routing.explain import Explainer, port_name, reason_of
-from app.routing.explore import START, Explored, Explorer, Move, Node, arrived, at, lands_on, on_network
+from app.routing.explore import DOUBTFUL, STEP, START, Explored, Explorer, Move, Node, arrived, at, lands_on, on_network
 from app.routing.facts import Address, Area, Facts, Forward, InterfaceFact, address_of, facts_for, range_of
 from app.routing.policy import BASIS_ORDER, FRESHNESS_ORDER, Standing
+from app.routing.regions import Regions
 from app.routing.search import best_routes, path_to, reached_without, signature, tree
 from app.schemas.route import (
     ExplainedRoute,
@@ -32,6 +33,8 @@ from app.schemas.route import (
 
 #: Routes shown that would exist if something were put right.
 _UNAVAILABLE = 3
+#: The old answers give the cost of a tunnel that is up as 1.
+_COST_UNIT = 10
 _HOSTNAME = re.compile(r"^[\w.-]{1,255}$")
 
 
@@ -48,6 +51,15 @@ class Meaning:
     network: Optional[str] = None
     address: Optional[Address] = None
     holder: Optional[InterfaceFact] = None
+
+
+@dataclass
+class Found:
+    """The best way to one position, in short."""
+
+    certain: bool
+    trust: Optional[Standing]
+    tunnels: tuple[str, ...]
 
 
 class Engine:
@@ -102,7 +114,8 @@ class Engine:
         return [Meaning(h.name, host=h.id) for h in named], None if named else f"No recorded host is called {value}."
 
     def _holding(self, address: Address) -> tuple[list[Meaning], Optional[str]]:
-        held = self.facts.at_address.get((address.version, address.value), [])
+        # Recorded twice for one host on one network, it is still one address.
+        held = list({(i.host, i.network): i for i in reversed(self.facts.at_address.get((address.version, address.value), []))}.values())[::-1]
         found = []
         for item in held:
             where = self.facts.networks[item.network].name if item.network else "no recorded network"
@@ -134,7 +147,7 @@ class Engine:
         for meaning in meanings:
             areas, extra = self._areas(meaning)
             if plain is None or extra is not None:
-                explorer = Explorer(self.facts, self.now, extra=extra)
+                explorer = Explorer(self.facts, self.now, extra=extra, protocol=protocol if asked else None)
                 ready = (explorer, explorer.explore(start))
                 if extra is None:
                     plain = ready
@@ -161,31 +174,41 @@ class Engine:
                 areas[id(area)] = area
         return list(areas.values()), None
 
-    def _goals(self, explored: Explored, meaning: Meaning, areas: list[Area]) -> tuple[Explored, list[Node]]:
+    def _goals(self, explorer: Explorer, explored: Explored, meaning: Meaning, areas: list[Area]) -> tuple[Explored, list[Node]]:
         """Where a route has to end. For an address that includes the last step, to it."""
+        places = explored.places
         if meaning.address is None:
-            return explored, [arrived(meaning.host)] if meaning.host else [on_network(areas[0])]
+            return explored, places.get(arrived(meaning.host) if meaning.host else on_network(areas[0]), [])
         goal: Node = ("address", meaning.host, meaning.address)
         extra: dict[Node, list[Move]] = {}
         if meaning.host is not None:
-            own = [at(meaning.host)]
-            own += [n for n in explored.moves if n[:2] == ("through", meaning.host) and lands_on(n, meaning.address)]
+            own = list(places.get(at(meaning.host), ()))
             extra = {node: [Move(node, goal, None)] for node in own}
+            if meaning.holder is not None and areas:
+                holder = self._freshest(explorer, meaning.holder)
+                for node in explored.moves:
+                    if node[:2] == ("through", meaning.host) and lands_on(node, areas[0], meaning.address):
+                        extra[node] = [explorer.lands(node, goal, holder)]
         if meaning.network is not None:
-            item = meaning.holder
-            here = on_network(areas[0])
-            extra[here] = [
-                Move(
-                    here, goal, "delivery", 0.5, to_host=meaning.host, network=meaning.network,
-                    interfaces=(item,) if item else (), address=meaning.address.text,
-                    doubts=() if item else ("No recorded host has this address. Only the way to its network is known.",),
-                )
-            ]  # fmt: skip
+            item = self._freshest(explorer, meaning.holder) if meaning.holder else None
+            for here in places.get(on_network(areas[0]), ()):
+                extra[here] = [
+                    Move(
+                        here, goal, "delivery", STEP + (explorer.age(item) if item else DOUBTFUL), to_host=meaning.host,
+                        network=meaning.network, interfaces=(item,) if item else (), address=meaning.address.text,
+                        doubts=() if item else ("No recorded host has this address. Only the way to its network is known.",),
+                    )
+                ]  # fmt: skip
         moves = dict(explored.moves)
         for node, more in extra.items():
             if node in moves:
                 moves[node] = [*moves[node], *more]
-        return Explored(moves), [goal]
+        return Explored(moves, places), [goal]
+
+    def _freshest(self, explorer: Explorer, held: InterfaceFact) -> InterfaceFact:
+        """The same address can be recorded more than once for a host."""
+        same = [i for i in self.facts.interfaces_of[held.host] if (i.network, i.address) == (held.network, held.address)]
+        return min(same, key=explorer.age)
 
     @staticmethod
     def _port_goals(explored: Explored, meaning: Meaning, asked: Optional[tuple[int, str]]) -> list[Node]:
@@ -204,12 +227,17 @@ class Engine:
                 found.append(node)
         return found
 
-    def _on_the_right_network(self, path: list[Move], meaning: Meaning) -> bool:
-        """A forward to an address says nothing about the same address elsewhere."""
-        if meaning.address is None or meaning.network is None:
+    @staticmethod
+    def _leads_to_port(path: list[Move], meaning: Meaning) -> bool:
+        """Whether a route to a port is one to what was asked about."""
+        if meaning.address is None:
+            # A port of a host that was already reached on the way is no other way to it.
+            return not any(m.target[0] in ("at", "facing") and m.target[1] == meaning.host for m in path)
+        # A forward to an address says nothing about the same address elsewhere.
+        if meaning.network is None:
             return True
         last = path[-1]
-        return last.network in (None, meaning.network) or last.kind != "delivery"
+        return last.network in (None, meaning.network) or last.kind not in (None, "delivery")
 
     def _interpret(
         self,
@@ -224,29 +252,48 @@ class Engine:
     ) -> Interpretation:
         explorer, explored = ready
         explainer = Explainer(explorer)
-        whole, goals = self._goals(explored, meaning, areas)
+        whole, goals = self._goals(explorer, explored, meaning, areas)
         # A network is where the route starts, so going back to it is a detour, and
         # starting at the destination is no answer.
         avoid = frozenset({start[1], meaning.host} if start[0] == "network" else ())
-        paths = best_routes(whole, goals, count, avoid=avoid)
-        if asked is not None and asked[1] == "udp":
-            paths = [p for p in paths if not self._tcp_only(p)]
-        ports = self._port_goals(explored, meaning, asked)
-        if ports and len(paths) < count:
-            single = best_routes(explored, ports, count - len(paths), avoid=avoid)
-            paths += [p for p in single if self._on_the_right_network(p, meaning)]
-        routes = [explainer.route(path, place) for path in paths]
+        regions = None
+        if meaning.host is None and meaning.address is None and areas[0].network in self.facts.parts_of:
+            regions = Regions(explorer, areas[0])
+        if regions is None:
+            paths = best_routes(whole, goals, count, avoid=avoid)
+        else:
+            # A route to more of it is the better one, so look further than what is shown.
+            paths = best_routes(whole, goals, 4 * count, avoid=avoid, accept=lambda p: bool(regions.covered_by(p)))
+            paths.sort(key=lambda p: (_doubtful(p), regions.missing_from(p) is not None))
+            paths = paths[:count]
+        single = best_routes(
+            explored, self._port_goals(explored, meaning, asked), count, avoid=avoid,
+            accept=lambda p: self._leads_to_port(p, meaning),
+        )  # fmt: skip
+        if asked is None:
+            # One port is no way to the host, so it only comes after those that are.
+            paths = (paths + single)[:count]
+        else:
+            paths = sorted(paths + single, key=_doubtful)[:count]
+        routes = [explainer.route(path, place, regions.missing_from(path) if regions else None) for path in paths]
         outcome: Outcome = routes[0].outcome if routes else "unreachable"
+        split = None
+        if regions is not None and routes:
+            outcome, _, split = self._network(regions, self._survey(explorer, explored))
+            if outcome == "reachable" and routes[0].outcome != "reachable":
+                split = f"The records give complete routes that together lead to all of {meaning.label}."
         if asked is not None and outcome == "port_only":
             # The very port asked for, so what is left to say is whether the tunnels hold.
             outcome = "uncertain" if any(step.doubts for step in routes[0].steps) else "reachable"
 
-        aiming = Explorer(self.facts, self.now, extra=extra, aim=areas)
+        aiming = Explorer(self.facts, self.now, extra=extra, aim=areas, protocol=asked[1] if asked else None)
         attempts = aiming.explore(start)
-        tried, goals = self._goals(attempts, meaning, areas)
+        tried, goals = self._goals(aiming, attempts, meaning, areas)
         goals += self._port_goals(attempts, meaning, asked)
-        near = best_routes(tried, goals, 4 * _UNAVAILABLE, blocked=True, limit=3000, avoid=avoid)
-        near = [path for path in near if self._on_the_right_network(path, meaning)]
+        near = best_routes(
+            tried, goals, 4 * _UNAVAILABLE, blocked=True, limit=3000, avoid=avoid,
+            accept=lambda p: p[-1].target[0] != "port" or self._leads_to_port(p, meaning),
+        )  # fmt: skip
         usable = {signature(path) for path in paths}
         if outcome not in ("unreachable", "port_only"):
             # That a port forward is no more than that matters only without a better way.
@@ -264,20 +311,14 @@ class Engine:
                     if move.block is not None and move.block.message not in seen:
                         seen.add(move.block.message)
                         reasons.append(reason_of(move.block))
-            if asked is not None and asked[1] == "udp" and best_routes(whole, goals, 1):
-                reasons.insert(0, RouteReason(code="tcp_only", message="Every route there uses a SOCKS proxy, which only carries TCP."))
             if not reasons and outcome == "unreachable":
                 reasons = self._no_lead(start, meaning, areas)
         return Interpretation(
             label=meaning.label, host_id=meaning.host, network_id=meaning.network,
             address=meaning.address.text if meaning.address else None, outcome=outcome,
-            summary=self._sum_up(outcome, routes, place.name, meaning.label, reasons),
+            summary=split or self._sum_up(outcome, routes, place.name, meaning.label, reasons),
             routes=routes, unavailable=unavailable, reasons=reasons,
         )  # fmt: skip
-
-    @staticmethod
-    def _tcp_only(path: list[Move]) -> bool:
-        return any(m.tunnel is not None and m.tunnel.capability.value in ("proxy", "port") for m in path)
 
     @staticmethod
     def _closest(paths: list[list[Move]]) -> list[list[Move]]:
@@ -362,8 +403,6 @@ class Engine:
             ports = ", ".join(dict.fromkeys(r.port for r in routes if r.port))
             doubt = next((step.doubts[0] for step in steps if step.doubts), "")
             return f"Only {ports} on {target} can be reached. The rest of it cannot. {doubt}".strip()
-        if outcome == "partial":
-            return f"Only part of {target} can be reached."
         if outcome == "uncertain":
             doubt = next((step.doubts[0] for step in steps if step.doubts), "")
             return f"A route is recorded, but may not work now. {doubt}".strip()
@@ -371,51 +410,95 @@ class Engine:
 
     # -- everything at once ----------------------------------------------------
 
+    def _survey(self, explorer: Explorer, explored: Explored) -> dict[Node, Found]:
+        """What the best route to every place rests on. Ports are places too."""
+        explainer = Explainer(explorer)
+        known: dict[Node, Found] = {START: Found(True, None, ())}
+        # Positions come nearest first, so the one before is always done already.
+        for node, move in tree(explored).items():
+            if move is None:
+                continue
+            found = known[move.source]
+            if move.kind is not None:
+                own = explainer.standing(move)
+                found = Found(
+                    found.certain and not explainer.doubts(move),
+                    own if found.trust is None else _weaker(found.trust, own),
+                    (*found.tunnels, move.tunnel.id) if move.tunnel else found.tunnels,
+                )
+            known[node] = found
+            if node[0] in ("at", "arrived", "on"):
+                # The first way to a place is the best one, whatever protocol it leaves.
+                known.setdefault(node[:-1], found)
+        return known
+
+    def _network(self, regions: Regions, known: dict[Node, Found]) -> tuple[Outcome, Optional[Found], Optional[str]]:
+        """A network some table splits is only reached when every part of it is."""
+        ways = [(area, known.get(on_network(area))) for area in regions.areas]
+        there = [(area, way) for area, way in ways if way is not None]
+        if not there:
+            return "unreachable", None, None
+        weakest_way = there[0][1]
+        for _, way in there[1:]:
+            a, b = weakest_way.trust, way.trust
+            trust = _weaker(a, b) if a is not None and b is not None else a or b
+            weakest_way = Found(weakest_way.certain and way.certain, trust, weakest_way.tunnels)
+        name = self.facts.networks[regions.areas[0].network].name
+        lacking = regions.describe([area for area, way in ways if way is None])
+        doubtful = regions.describe([area for area, way in there if not way.certain])
+        if lacking is not None:
+            sure = [area for area, way in there if way.certain]
+            if not sure:
+                return "uncertain", weakest_way, f"At most a part of {name} can be reached, and not for certain. No route leads to {lacking}."
+            more = f" Whether {doubtful} can be is uncertain." if doubtful else ""
+            return "partial", weakest_way, f"Only part of {name} can be reached. No route leads to {lacking}.{more}"
+        if doubtful is not None:
+            some = any(way.certain for _, way in there)
+            said = f"A route is recorded for all of {name}, but the one to {doubtful} may not work now." if some else None
+            return "uncertain", weakest_way, said
+        return "reachable", weakest_way, None
+
     def reach(self, source: str) -> RouteReach:
         start, place = self._source(source)
         explorer = Explorer(self.facts, self.now)
-        explainer = Explainer(explorer)
-        into = tree(explorer.explore(start))
-        # Positions come nearest first, so the one before is always done already.
-        known: dict[Node, tuple[Outcome, Optional[Standing], tuple[str, ...]]] = {START: ("reachable", None, ())}
-        ports: dict[str, list[str]] = defaultdict(list)
-        port_route: dict[str, Node] = {}
-        for node, move in into.items():
-            if move is None:
-                continue
-            outcome, trust, tunnels = known[move.source]
-            if move.kind is not None:
-                own = explainer.standing(move)
-                trust = own if trust is None else _weaker(trust, own)
-                if explainer.doubts(move):
-                    outcome = "uncertain"
-                elif move.part is not None and outcome == "reachable":
-                    outcome = "partial"
-                if move.tunnel is not None:
-                    tunnels = (*tunnels, move.tunnel.id)
-            known[node] = (outcome, trust, tunnels)
+        known = self._survey(explorer, explorer.explore(start))
+        ports: dict[str, list[Node]] = defaultdict(list)
+        for node in known:
             if node[0] == "port" and node[1] is not None:
-                ports[node[1]].append(port_name(Forward(node[3], node[4]) if node[3] else None))
-                port_route.setdefault(node[1], node)
+                ports[node[1]].append(node)
 
-        def item(id_: str, node: Node) -> ReachItem:
-            if node in known:
-                outcome, trust, tunnels = known[node]
-            elif id_ in ports:
-                _, trust, tunnels = known[port_route[id_]]
-                outcome = "port_only"
-            else:
+        def item(id_: str, outcome: Outcome, found: Optional[Found], open_: Optional[list[str]] = None) -> ReachItem:
+            if found is None:
                 return ReachItem(id=id_, outcome="unreachable")
+            trust = found.trust
             return ReachItem(
-                id=id_, outcome=outcome, basis=trust.basis if trust else None, freshness=trust.freshness if trust else None,
-                as_of=trust.as_of if trust else None, tunnel_ids=list(tunnels),
-                ports=list(dict.fromkeys(ports[id_])) if outcome == "port_only" else [],
+                id=id_, outcome=outcome, certain=found.certain, basis=trust.basis if trust else None,
+                freshness=trust.freshness if trust else None, as_of=trust.as_of if trust else None,
+                tunnel_ids=list(found.tunnels), ports=open_ or [],
             )  # fmt: skip
+
+        def host(id_: str) -> ReachItem:
+            found = known.get(arrived(id_))
+            if found is not None or id_ not in ports:
+                return item(id_, "reachable" if found and found.certain else "uncertain", found)
+            sure: dict[str, bool] = {}
+            for node in ports[id_]:
+                name = port_name(Forward(node[3], node[4]) if node[3] else None)
+                sure[name] = sure.get(name, False) or known[node].certain
+            best = known[ports[id_][0]]
+            return item(id_, "port_only", Found(all(sure.values()), best.trust, best.tunnels), list(sure))
+
+        def network(id_: str, area: Area) -> ReachItem:
+            if id_ in self.facts.parts_of:
+                outcome, found, _ = self._network(Regions(explorer, area), known)
+                return item(id_, outcome, found)
+            found = known.get(on_network(area))
+            return item(id_, "reachable" if found and found.certain else "uncertain", found)
 
         return RouteReach(
             source=place,
-            hosts=[item(id_, arrived(id_)) for id_ in self.facts.hosts],
-            networks=[item(id_, on_network(areas[0])) for id_, areas in self.facts.areas_of.items()],
+            hosts=[host(id_) for id_ in self.facts.hosts],
+            networks=[network(id_, areas[0]) for id_, areas in self.facts.areas_of.items()],
         )
 
     # -- from host to host, as the first version of the API asks ------------------
@@ -425,11 +508,12 @@ class Engine:
         return Explorer(self.facts, self.now).explore(("host", host))
 
     def reachable_hosts(self, source: str) -> list[str]:
-        return sorted(node[1] for node in self._explored(source).moves if node[0] == "arrived")
+        return sorted(place[1] for place in self._explored(source).places if place[0] == "arrived")
 
     def host_routes(self, source: str, target: str, count: int) -> list[RouteAlternative]:
         self._place("host", target)
-        return [self._hops(source, path) for path in best_routes(self._explored(source), [arrived(target)], count)]
+        explored = self._explored(source)
+        return [self._hops(source, path) for path in best_routes(explored, explored.places.get(arrived(target), []), count)]
 
     def why_not(self, source: str, target: str) -> str:
         found = self.trace(f"host:{source}", f"host:{target}", count=1).interpretations[0]
@@ -439,7 +523,7 @@ class Engine:
         hops: list[RouteHop] = []
         here, cost, network = source, 0.0, None
         for move in path:
-            cost += move.cost
+            cost += move.cost / _COST_UNIT
             network = move.network or network
             if move.to_host is None:
                 continue
@@ -466,12 +550,18 @@ class Engine:
         explored = self._explored(source)
         into = tree(explored)
         wanted = list(dict.fromkeys(targets))
+        ends = explored.places
+        # The tree has the nearest positions first.
+        best: dict[Node, Node] = {}
+        for node in into:
+            if node[0] == "arrived":
+                best.setdefault(node[:-1], node)
         hosts: dict[str, set[str]] = defaultdict(set)
         tunnels: dict[str, set[str]] = defaultdict(set)
         for target in wanted:
-            if arrived(target) not in into:
+            if arrived(target) not in best:
                 continue
-            for move in path_to(into, arrived(target)):
+            for move in path_to(into, best[arrived(target)]):
                 for host in (move.host, move.to_host):
                     if host is not None and host not in (source, target):
                         hosts[host].add(target)
@@ -480,14 +570,14 @@ class Engine:
         lost_hosts = []
         for host in sorted(hosts):
             left = reached_without(explored, lambda m, h=host: m.host == h or m.to_host == h)  # type: ignore[misc]
-            lost = sorted(t for t in hosts[host] if arrived(t) not in left)
+            lost = sorted(t for t in hosts[host] if left.isdisjoint(ends[arrived(t)]))
             if lost:
                 lost_hosts.append(SpofHostResult(host_id=host, affected_destination_host_ids=lost))
         lost_tunnels = []
         for id_ in sorted(tunnels):
             tunnel = self.facts.tunnels[id_]
             left = reached_without(explored, lambda m, t=tunnel: m.tunnel is t)  # type: ignore[misc]
-            lost = sorted(t for t in tunnels[id_] if arrived(t) not in left)
+            lost = sorted(t for t in tunnels[id_] if left.isdisjoint(ends[arrived(t)]))
             if lost:
                 lost_tunnels.append(
                     SpofTunnelResult(
@@ -497,10 +587,14 @@ class Engine:
                 )  # fmt: skip
         return SinglePointsOfFailureResponse(
             source_host_id=source,
-            already_unreachable_destination_host_ids=sorted(t for t in wanted if arrived(t) not in into),
+            already_unreachable_destination_host_ids=sorted(t for t in wanted if arrived(t) not in best),
             single_point_of_failure_hosts=lost_hosts,
             single_point_of_failure_tunnels=lost_tunnels,
         )
+
+
+def _doubtful(path: list[Move]) -> bool:
+    return sum(move.cost for move in path) >= DOUBTFUL
 
 
 def _weaker(a: Standing, b: Standing) -> Standing:

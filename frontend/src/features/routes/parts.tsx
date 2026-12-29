@@ -13,6 +13,10 @@ export const OUTCOME: Record<Outcome, string> = {
   unreachable: "no route",
 };
 
+/** One port says how much can be reached, not whether it holds, so doubt needs a word of its own. */
+export const outcomeName = (outcome: Outcome, certain: boolean) =>
+  outcome === "port_only" && !certain ? `${OUTCOME.port_only}, uncertain` : OUTCOME[outcome];
+
 /** Shape plus word, like every other mark. None of them means that anything was tested. */
 export function OutcomeMark({ outcome, label = OUTCOME[outcome] }: { outcome: Outcome; label?: string }) {
   const color = { reachable: "#F07835", uncertain: "#F5C76B", partial: "#F07835", port_only: "#F5EEE5", unreachable: "#D62F32" }[outcome];

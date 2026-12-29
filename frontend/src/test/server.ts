@@ -44,14 +44,14 @@ export const server = setupServer(
   ),
   http.get(`${API}/routes/reach`, () => {
     const item = (id: string, outcome: string, extra = {}) => ({
-      id, outcome, basis: "configured", freshness: "undated", as_of: null, tunnel_ids: [], ports: [], ...extra,
+      id, outcome, certain: outcome === "reachable", basis: "configured", freshness: "undated", as_of: null, tunnel_ids: [], ports: [], ...extra,
     });
     return HttpResponse.json({
       source: { type: "host", id: "operator", name: "operator" },
       hosts: [
         item("operator", "reachable"),
         item("pivot", "reachable", { tunnel_ids: ["t1"] }),
-        item("db", "port_only", { tunnel_ids: ["t1"], ports: ["tcp/443"] }),
+        item("db", "port_only", { certain: true, tunnel_ids: ["t1"], ports: ["tcp/443"] }),
       ],
       networks: [item("n1", "uncertain", { tunnel_ids: ["t1"] }), item("n2", "unreachable", { basis: null, freshness: null })],
     });

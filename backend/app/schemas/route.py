@@ -172,6 +172,9 @@ class RouteTrace(BaseModel):
 class ReachItem(BaseModel):
     id: str
     outcome: Outcome
+    #: Whether nothing on the best route is in doubt. For a single port, on the
+    #: route to that port: every port listed has one.
+    certain: bool = False
     basis: Optional[Basis] = None
     freshness: Optional[Freshness] = None
     as_of: Optional[datetime] = None

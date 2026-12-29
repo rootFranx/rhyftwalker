@@ -16,7 +16,10 @@ test("Hosts shows a full record", async ({ page, lab }) => {
   await page.getByRole("button", { name: /pivot-01/ }).click();
   await expect(page.getByRole("heading", { name: "pivot-01" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "192.168.1.2", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Reaches 6 of 6 other hosts" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Complete routes to 5 of 6 other hosts" })).toBeVisible();
+  // Nobody recorded which port the tunnel back to the operator opens, or for what.
+  await expect(page.getByText("Single port only: 1")).toBeVisible();
+  await page.getByText("Single port only: 1").scrollIntoViewIfNeeded();
   await page.screenshot(shot("hosts"));
 });
 
@@ -30,7 +33,7 @@ test("Tunnels groups the parallel ones", async ({ page, lab }) => {
 test("Route Intelligence ranks alternatives and carries one to the topology", async ({ page, lab }) => {
   await visit(page, lab, "routes");
   await page.getByLabel("From").selectOption({ label: "operator-01" });
-  await expect(page.getByText("operator-01 reaches 6 of 6 other hosts")).toBeVisible();
+  await expect(page.getByText("operator-01 has complete routes to 6 of 6 other hosts")).toBeVisible();
   await page.getByRole("button", { name: "Trace to dc-01" }).click();
   await expect(page.getByText(/^\d routes from operator-01 to dc-01$/)).toBeVisible();
   await expect(page.getByRole("cell", { name: /Host\s*db-01/ })).toBeVisible();

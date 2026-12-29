@@ -196,7 +196,10 @@ What the answers mean, and what they do not claim: `docs/routing.md`.
 - `GET /routes/reach?operation_id=<uuid>&source=<place>` -> `RouteReach`:
   every host and network of the operation with its `outcome`, the weakest
   `basis` and `freshness` on the way, the tunnels used, and the `ports` if
-  only those get there.
+  only those get there. `certain` is false when something on the best route is
+  in doubt. With `ports` it is true only if every one of them has a route
+  without doubt. Both endpoints follow the same rules and give the same
+  `outcome` for the same places.
 
 The next four ask from host to host. They keep their form, and since 0.7.0
 take networks and what tunnels carry into account. A hop over a shared network

@@ -13,7 +13,7 @@ import GraphCanvas2D from "../../render/GraphCanvas2D";
 import { useRecorder } from "../../state/recorder";
 import { useSelection, useViewParams, useWorkspace, useWorkspacePath } from "../../state/workspace";
 import { Inspector } from "../inspector/Inspector";
-import { OutcomeMark, Reasons, Standing, Steps } from "../routes/parts";
+import { OutcomeMark, outcomeName, Reasons, Standing, Steps } from "../routes/parts";
 import { FilterMenu } from "./FilterMenu";
 import { Finder } from "./Finder";
 import { News, useChanges } from "./News";
@@ -238,7 +238,7 @@ export default function TopologyPage() {
           {route ? (
             <>
               <p>
-                <OutcomeMark outcome={route.outcome} />
+                <OutcomeMark outcome={route.outcome} label={outcomeName(route.outcome, !route.steps.some((step) => step.doubts.length > 0))} />
               </p>
               <p className="muted leading-relaxed">
                 {route.outcome !== "unreachable" && `${route.carries}. `}Weakest evidence: <Standing of={route} />

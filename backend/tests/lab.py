@@ -62,6 +62,8 @@ class Lab:
         parsed = address_of(address)
         assert parsed
         id_ = f"{host}@{network}"
+        if any(i.id == id_ for i in self.interfaces):
+            id_ += f"/{address}"
         self.interfaces.append(InterfaceFact(id_, host, network, parsed, f"if-{network}", trust(seen)))
 
     def tunnel(
@@ -75,6 +77,7 @@ class Lab:
         by: TunnelTechnology = MANUAL,
         to: Optional[str] = None,
         port: Optional[int] = None,
+        protocol: Optional[str] = None,
         listens: Optional[str] = None,
         reported: Optional[datetime] = ago(minutes=1),
         verified: Optional[datetime] = None,
@@ -82,9 +85,11 @@ class Lab:
     ) -> None:
         type_ = TunnelType(kind)
         capability = _capability(type_, by, bool(port or to))
+        if protocol is None and port:
+            protocol = "udp" if (to or "").endswith("/udp") else "tcp"
         self.tunnels[name] = TunnelFact(
-            name, source, target, type_, by, TunnelState(state), reported, verified, listens, port, "tcp" if port else None,
-            to, trust(seen), capability, parse_forward(to) if capability is Capability.PORT else None,
+            name, source, target, type_, by, TunnelState(state), reported, verified, listens, port, protocol,
+            to, trust(seen), capability, parse_forward(to, protocol) if capability is Capability.PORT else None,
         )  # fmt: skip
 
     def ligolo(self, name: str, source: str, target: str, *routes: tuple[str, Optional[str]], state: str = "connected") -> None:

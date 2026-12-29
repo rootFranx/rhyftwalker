@@ -39,6 +39,36 @@ really a proxy, record it as SOCKS.
 The browser suite's sample data had three tunnels of that kind, which are SOCKS
 now, because its routes were meant to pass through them.
 
+## Corrections after the pre-merge review
+
+The review found eight mistakes. Each has tests in `tests/test_routing_validity.py`
+that fail on the first version.
+
+1. UDP forwards behind a SOCKS hop counted as routes. Positions now carry the
+   protocol that is left.
+2. A forward was followed into any tunnel with the right port. Protocol and
+   listener address have to match too.
+3. A listener on one address counted as open on all of them.
+4. A network counted as reached when part of it was routed elsewhere.
+   `regions.py` looks at each part.
+5. The Hosts page added uncertain and single-port hosts to those reached.
+   Overview and Route Intelligence did the same. All three now count only
+   complete routes and list the other kinds apart.
+6. Routes were limited in number before those for the wrong protocol were left
+   out.
+7. `/routes/trace` left out routes that pass a host twice, `/routes/reach` did not.
+8. A short doubtful route could come before a long certain one.
+
+A packet simulator that shares no code with the engine was then compared with it
+on random networks. It found more, which are corrected and tested as well: UDP
+through a routing entry into a SOCKS tunnel, an address taken by a wider entry
+than its own, a pivot's own address missed or taken as current when out of date,
+an old address spoiling a current one on the same network, a silent choice
+between two networks for one gateway, detours listed as routes of their own, and
+the wrong port named at the end of a chain.
+
+`/routes/reach` has one new field, `certain`. There is no migration.
+
 ## Not verified
 
 - The rules are tested on constructed records, not against live traffic. No

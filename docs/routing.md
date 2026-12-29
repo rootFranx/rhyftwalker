@@ -39,11 +39,32 @@ These are different, and mixing them up is how a tool claims too much:
 | Other | Only what the routes recorded into it say. Its far end is uncertain |
 
 A forward whose *Leads to* is empty reaches "a port nobody recorded" on its
-target and is used for nothing else. A forward that comes out exactly where
-another recorded tunnel listens on that host is followed into it.
+target and is used for nothing else.
 
-A tunnel is entered on its source host. From another machine it can be used only
-if its listener address is recorded and is not a loopback address.
+The protocol holds for the whole route. Behind a SOCKS hop only TCP is left, also
+when a routing entry leads into the proxy, and behind a forward only that
+forward's protocol. A UDP forward behind a SOCKS hop is therefore no route. A
+forward recorded as listening for one protocol and leading to the other is not
+used until the record is corrected.
+
+## Where a tunnel listens
+
+A tunnel is entered on its source host. From there it can always be used. For a
+connection from anywhere else, the address it listens on decides:
+
+| Listens on | Open to |
+| --- | --- |
+| `0.0.0.0` | Any IPv4 address of the host that a route leads to |
+| `::` | Any address of the host. IPv4 is included, as is usual |
+| One address | Routes that lead to that very address. Reaching the host at another one is not enough |
+| A loopback address | The host itself |
+| An address its host is not recorded to have, or a name | Uncertain |
+| Not recorded | No other machine |
+
+A forward that comes out on a host is followed into another tunnel only if that
+tunnel listens there on the same port, for the same protocol, at the address the
+forward leads to. If only the listener's address is missing, and the forward
+leads to the host itself, the route is uncertain.
 
 A Ligolo-ng tunnel entered by hand, with no route into it, is assumed to have
 one and is marked uncertain. One reported by Ligolo-ng is not: Ligolo-ng reports
@@ -54,11 +75,18 @@ its routes, so a missing one is missing.
 Each host's table is read the way the machine reads it: the most specific entry
 that covers the range, then the network the host is on, then the lowest metric.
 If entries are still equal, all are kept and the route says that the choice is
-not recorded. An entry for part of a network makes that network *partly* reached.
+not recorded.
+
+A table can send part of a network elsewhere. Each such part is then looked at by
+itself. The network is reached only if every part of it is, *partly* reached if
+some are and others are not, and uncertain if all have a route but not all for
+certain. An address in it gets the answer of its own part. A route that does not
+lead to all of the network says what it leaves out.
 
 A gateway has to be on a network the host is attached to. If a recorded host has
 the gateway's address, its table decides what follows, and the assumption that
-it forwards packets is stated.
+it forwards packets is stated. If the host is on several equal networks that
+could have the gateway, the route is uncertain.
 
 ## Overlapping ranges
 
@@ -77,7 +105,7 @@ answered, and none is chosen.
 | Route recorded | Every step is on record, and nothing recorded speaks against it |
 | Uncertain | A step is stale or inferred, a tunnel is not known to be up, or an address belongs to no recorded host |
 | Part of it | Only part of the network is covered |
-| Single port | Only the listed forwarded ports get there |
+| Single port | Only the listed forwarded ports get there. If the way to one is in doubt, that is said with it |
 | No route | With the reasons: what is down, missing, misdirected or not recorded |
 
 Disconnected tunnels are never used. They are used to look for routes that would
@@ -102,9 +130,24 @@ routing entries reported by a tool are out of date after 24 hours. What was
 entered by hand carries its date and does not go out of date, because nothing
 rechecks it. The limits are in `backend/app/routing/policy.py`.
 
-Routes are ordered so that one that is up comes before one that may not be,
-however long it is. Shorter ones come first after that. `total_cost` in the older
-endpoints is that ordering and nothing more.
+Routes are ordered by one rule everywhere. One without any doubt comes before
+every one with a doubt, however long it is. Among doubtful ones, a stale record
+weighs less than an inferred step, and that less than a tunnel that may be down.
+Shorter ones come first after that. For a network, a route to all of it comes
+before one to a part. The result for a destination is that of its best route, or
+for a network that of all its parts together. If a port is asked for, a forward
+to that port counts as much as a route to the host. `total_cost` in the older
+endpoints is that ordering and nothing more: a million and more means doubt.
+
+## Passing a host twice
+
+A route can pass a host twice, if it can do more there the second time: a gateway
+passes packets on to a proxy whose far end is that gateway, or an open port
+leads to a proxy that comes out on the same host. A circle is something else. A
+route is never in the same place twice, not even with a protocol less, and does
+not come back to a host it could already open connections from. The one exception
+is a routing entry recorded elsewhere that shows what lies behind such a host
+when its own records do not.
 
 ## Limits
 
@@ -115,7 +158,9 @@ endpoints is that ordering and nothing more.
   recorded host has that name.
 - From a network, routes start at the hosts recorded on it, as if one of them
   were used. The first step names it.
-- No route passes a host twice.
+- A listener on `::` is taken to accept IPv4. Some systems are set not to.
+- A tunnel's listener address is compared as it is recorded. Address translation
+  in front of it is not known.
 - Which of a host's networks a new connection leaves by is taken from its
   routing table. Policy routing and network namespaces are not known.
 
@@ -127,11 +172,11 @@ milliseconds, on the developer's machine in Docker with an in-memory database.
 
 | 1,000 hosts, 40 pivots | Before | First | Repeated |
 | --- | --- | --- | --- |
-| Reachable hosts | 20 | 47 | 12 |
-| Five routes to one host | 21 | 51 | 12 |
-| Weak points towards every host | 1391 | 50 | 17 |
-| Every host and network, with evidence | none | 57 | 20 |
-| Explained routes to one host | none | 52 | 18 |
+| Reachable hosts | 20 | 46 | 13 |
+| Five routes to one host | 21 | 47 | 13 |
+| Weak points towards every host | 1391 | 52 | 19 |
+| Every host and network, with evidence | none | 54 | 20 |
+| Explained routes to one host | none | 53 | 20 |
 
 The first engine found 36 of the 999 hosts, because it did not know what
 networks its pivots were on. The quick questions take longer than before after a
@@ -141,10 +186,10 @@ Two harder cases, first and repeated:
 
 | | 1,000 hosts, 250 pivots on one range, three tunnels each | 5,000 hosts |
 | --- | --- | --- |
-| Every host and network, with evidence | 135 / 72 | 308 / 63 |
-| Explained routes to one host | 258 / 261 | 295 / 136 |
-| Explained dead end | 320 / 208 | 287 / 69 |
-| Weak points towards every host | 267 / 209 | 344 / 109 |
+| Every host and network, with evidence | 215 / 155 | 291 / 69 |
+| Explained routes to one host | 456 / 337 | 331 / 149 |
+| Explained dead end | 433 / 386 | 314 / 86 |
+| Weak points towards every host | 366 / 317 | 355 / 121 |
 
 Records are read once and kept until any of them changes. The interface asks
 again when a record it has read is different, or after a minute, because records
