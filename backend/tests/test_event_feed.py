@@ -15,7 +15,8 @@ from typing import Any
 import httpx
 import pytest
 import uvicorn
-from sqlalchemy import create_engine, delete, select
+from sqlalchemy import create_engine, delete, select, text
+from sqlalchemy import event as listeners
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.alerts.watcher import AlertWatcher
@@ -152,6 +153,99 @@ def test_a_reader_that_comes_while_something_is_being_written_waits_for_it(sessi
     assert heard(late) == [3]
 
 
+def _writer_that_seems_not_to_exist(sessions, operation: uuid.UUID, quick: Session, slow: Session) -> None:
+    """`slow` takes the first number and stays open. `quick` takes the second and commits.
+
+    But `quick` got its transaction id first. The highest id that ended is then
+    lower than that of `slow`, so a snapshot's xmax does not cover it.
+    """
+    quick.execute(text("SELECT pg_current_xact_id()"))
+    log(slow, operation, 1)
+    log(quick, operation, 2)
+    quick.commit()
+    with sessions() as session:
+        xmax = session.scalar(text("SELECT pg_snapshot_xmax(pg_current_snapshot())::text::bigint"))
+    running = slow.scalar(text("SELECT pg_current_xact_id()::text::bigint"))
+    assert running >= xmax, "another transaction on the server came between, so this shows nothing"
+
+
+def test_a_writer_newer_than_all_that_ended_is_waited_for(sessions, operation, feed) -> None:
+    with sessions() as quick, sessions() as slow:
+        _writer_that_seems_not_to_exist(sessions, operation, quick, slow)
+        assert [numbers(feed) for _ in range(5)] == [[]] * 5
+        slow.commit()
+    assert heard(feed, 2) == [1, 2]
+
+
+def test_a_reader_that_comes_then_waits_for_that_writer_too(sessions, operation, access) -> None:
+    with sessions() as quick, sessions() as slow:
+        _writer_that_seems_not_to_exist(sessions, operation, quick, slow)
+        late = Feed(sessions, operation, access[1])
+        assert [late.look().cursor for _ in range(5)] == [None] * 5
+        slow.commit()
+    assert begin(late).events == []
+
+
+def test_a_writer_stopped_right_after_taking_its_number_is_waited_for(sessions, operation, feed) -> None:
+    """A real INSERT, held where it has a number but no transaction id yet."""
+    # The first number of all, and one in 32 after that, does come with an id.
+    add(sessions, operation, 0)
+    assert heard(feed) == [0]
+    with sessions() as session:
+        session.execute(
+            text("""
+            CREATE FUNCTION hold() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+              IF NEW.event_type = 'held' THEN PERFORM pg_advisory_lock_shared(42); PERFORM pg_advisory_unlock_shared(42); END IF;
+              RETURN NEW;
+            END $$""")
+        )
+        session.execute(text("CREATE TRIGGER hold BEFORE INSERT ON events FOR EACH ROW EXECUTE FUNCTION hold()"))
+        session.commit()
+
+    def write() -> None:
+        with sessions() as slow:
+            slow.execute(
+                text("""
+                INSERT INTO events (operation_id, event_type, payload, source, occurred_at)
+                VALUES (:id, 'held', '{"n": 1}', 'user', now())"""),
+                {"id": operation},
+            )
+            slow.commit()
+
+    writer = threading.Thread(target=write)
+    with sessions() as gate:
+        gate.execute(text("SELECT pg_advisory_lock(42)"))
+        writer.start()
+        held = text("SELECT backend_xid IS NULL FROM pg_stat_activity WHERE wait_event = 'advisory' AND datname = current_database()")
+        until = time.monotonic() + 10
+        with sessions() as session:
+            while (without_id := session.scalar(held)) is None and time.monotonic() < until:
+                session.rollback()
+        assert without_id is True
+        add(sessions, operation, 2)
+        looks = [numbers(feed) for _ in range(5)]
+        gate.execute(text("SELECT pg_advisory_unlock(42)"))
+    writer.join()
+    assert looks == [[]] * 5
+    assert heard(feed, 2) == [1, 2]
+
+
+def test_locks_are_only_looked_at_when_a_number_is_missing(sessions, operation, feed) -> None:
+    asked: list[str] = []
+    with sessions() as session:
+        engine = session.get_bind()
+
+    def count(*args: Any) -> None:
+        asked.append(args[2])
+
+    listeners.listen(engine, "before_cursor_execute", count)
+    for number in range(5):
+        add(sessions, operation, number)
+        assert numbers(feed) == [number]
+        assert numbers(feed) == []
+    assert asked and not [statement for statement in asked if "pg_locks" in statement]
+
+
 def test_coming_back_continues_right_after_the_last_event(sessions, operation, access) -> None:
     add(sessions, operation, 1, 2)
     with sessions() as session:
@@ -188,41 +282,61 @@ def test_a_long_gap_is_read_in_pages(sessions, operation, feed, monkeypatch) -> 
     assert seen == list(range(11))
 
 
-def test_many_writers_at_once_are_all_heard_exactly_once_and_in_order(sessions, operation, access) -> None:
+@pytest.mark.parametrize("workers", [2, 3, 8])
+def test_many_writers_at_once_are_all_heard_exactly_once_and_in_order(sessions, operation, access, workers) -> None:
+    """Writers that overlap in every way, for some seconds, with readers that stay and one that keeps reconnecting.
+
+    With only a few there are moments when all but one have ended. Those are the difficult ones.
+    """
     other = new_operation(sessions)
-    readers = [Feed(sessions, operation, access[1]) for _ in range(3)]
+    readers = [Feed(sessions, operation, access[1]) for _ in range(4)]
     for reader in readers:
         begin(reader)
     failed: list[BaseException] = []
+    stop = time.monotonic() + 4
 
     def write(worker: int) -> None:
+        number = 0
         try:
-            for number in range(25):
+            while time.monotonic() < stop:
+                number += 1
                 with sessions() as session:
-                    log(session, other if number % 5 == 4 else operation, worker * 100 + number)
+                    if (worker + number) % 3 == 0:  # An id long before a number.
+                        session.execute(text("SELECT pg_current_xact_id()"))
+                        time.sleep((worker * number % 4) / 1000)
+                    log(session, other if number % 5 == 4 else operation, number)
                     if number % 7 == 3:
-                        log(session, operation, worker * 100 + 50 + number)
+                        log(session, operation, number)
                     time.sleep((worker * number % 5) / 1000)
                     session.rollback() if number % 6 == 5 else session.commit()
         except BaseException as error:
             failed.append(error)
 
-    writers = [threading.Thread(target=write, args=(n,)) for n in range(6)]
+    writers = [threading.Thread(target=write, args=(n,)) for n in range(workers)]
+    seen: list[list[int]] = [[] for _ in readers]
+
+    def read_all() -> None:
+        for place, reader in enumerate(readers):
+            seen[place] += [event.id for event in reader.look().events]
+        # The last one hangs up each time, and comes back with only the last number it was told.
+        readers[-1] = Feed(sessions, operation, access[1], after=readers[-1].cursor)
+        readers[-1].look()
+
     for writer in writers:
         writer.start()
-    seen: list[list[int]] = [[] for _ in readers]
     while any(writer.is_alive() for writer in writers):
-        for ids, reader in zip(seen, readers):
-            ids += [event.id for event in reader.look().events]
+        read_all()
     assert not failed
     with sessions() as session:
         written = list(session.scalars(select(Event.id).where(Event.operation_id == operation).order_by(Event.id)))
+        newest = session.scalar(select(Event.id).order_by(Event.id.desc()).limit(1))
     until = time.monotonic() + 20
-    while any(len(ids) < len(written) for ids in seen) and time.monotonic() < until:
-        for ids, reader in zip(seen, readers):
-            ids += [event.id for event in reader.look().events]
-    assert len(written) > 100
-    assert all(ids == written for ids in seen)
+    while any((reader.cursor or 0) < newest for reader in readers) and time.monotonic() < until:
+        read_all()
+    assert len(written) > 150
+    for ids in seen:
+        assert sorted(set(written) - set(ids)) == [], "lost"
+        assert ids == written
 
 
 # -- over the wire ----------------------------------------------------------------------------

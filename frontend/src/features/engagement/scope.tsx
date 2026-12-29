@@ -34,24 +34,31 @@ export function StandingMark({ standing }: { standing: ScopeStanding | undefined
   );
 }
 
-/** What the server will say to a scan of this range, before it is asked for one. */
+/**
+ * What the server will say to a scan of this range, before it is asked for one.
+ * It has its room from the start, so nothing around it moves when the answer changes.
+ */
 export function ScanAllowed({ cidr, exclusions = [] }: { cidr: string; exclusions?: string[] }) {
   const { operation } = useWorkspace();
   const check = useScopeCheck(operation.id, cidr, exclusions);
-  if (!cidr || check.isPending) return null;
-  if (check.error) {
-    return (
-      <p role="status" className="border-l-2 border-crimson py-1 pl-3">
-        {check.error.message}
-      </p>
-    );
+  let border = "border-blood";
+  let says = "Enter a range to see what would be contacted.";
+  if (check.data) {
+    const { allowed, detail, standing, addresses } = check.data;
+    const rest = standing === "partly_excluded" ? ". The rest is excluded from the engagement" : "";
+    border = allowed ? "border-ember" : "border-crimson";
+    says = allowed
+      ? `${addresses.toLocaleString("en")} ${addresses === 1 ? "address" : "addresses"} would be contacted${rest}.`
+      : `This would be refused. ${detail}`;
+  } else if (check.error) {
+    border = "border-crimson";
+    says = check.error.message;
+  } else if (cidr) {
+    says = "Checking the range…";
   }
-  const { allowed, detail, standing, addresses } = check.data;
   return (
-    <p role="status" className={`border-l-2 py-1 pl-3 leading-relaxed ${allowed ? "border-ember" : "border-crimson"}`}>
-      {allowed
-        ? `${addresses.toLocaleString("en")} ${addresses === 1 ? "address" : "addresses"} would be contacted${standing === "partly_excluded" ? ". The rest is excluded from the engagement" : ""}.`
-        : `This would be refused. ${detail}`}
+    <p role="status" className={`min-h-20 border-l-2 py-1 pl-3 leading-relaxed ${border} ${check.data || check.error ? "" : "muted"}`}>
+      {says}
     </p>
   );
 }

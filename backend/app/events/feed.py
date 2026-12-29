@@ -2,13 +2,21 @@
 
 An event gets its number before its transaction ends, so a later number can be
 visible while an earlier one is not. Going on from the highest number seen would
-then skip the earlier one for good. So the feed stops at a gap, until every
-transaction that could still fill it has ended. A gap that is left then belongs
-to a transaction that was undone, and stays empty.
+then skip the earlier one for good. So the feed stops at a missing number until
+every transaction that could still fill it has ended.
 
-This rests on two things. Every event is written after its transaction locked or
-wrote a row, which gives it a transaction id (see app.events.bus.record_event).
-And PostgreSQL says which ids are still in progress.
+Which ones could is read from PostgreSQL's locks, and rests on this:
+
+1. An INSERT locks the table before it takes a number, and holds that lock until
+   its transaction ends. So whoever took a number holds the lock, or has ended.
+2. Numbers are given out in order, one at a time. Who takes the lock after a
+   later number was seen cannot get the earlier one.
+3. A commit is visible to others before its locks are released. So once the lock is
+   gone, a statement that starts then sees the event, or there will never be one.
+
+Transaction ids do not serve for this. A transaction can have a number before it
+has an id, and the xmax of a snapshot only says which ids have ended, so one that
+is still running can lie beyond it.
 """
 import asyncio
 import json
@@ -68,14 +76,19 @@ class Batch:
     ended: Optional[str] = None
 
 
-def _running_since(session: Session) -> int:
-    """Every transaction with a lower id has ended."""
-    return int(session.scalar(text("SELECT pg_snapshot_xmin(pg_current_snapshot())::text")) or 0)
+#: Names every open transaction that has written to the log, or is about to.
+_WRITERS = text(
+    """
+    SELECT virtualtransaction FROM pg_locks
+    WHERE locktype = 'relation' AND mode = 'RowExclusiveLock' AND granted
+      AND relation = 'events'::regclass
+      AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+    """
+)
 
 
-def _next_transaction(session: Session) -> int:
-    """No transaction with this id or a higher one existed yet."""
-    return int(session.scalar(text("SELECT pg_snapshot_xmax(pg_current_snapshot())::text")) or 0)
+def _writers(session: Session) -> frozenset[str]:
+    return frozenset(session.scalars(_WRITERS))
 
 
 class Feed:
@@ -88,9 +101,9 @@ class Feed:
         self.cursor: Optional[int] = None
         self._after = after
         #: The end of the log when the reader came, and what was running then.
-        self._start: Optional[tuple[int, int]] = None
+        self._start: Optional[tuple[int, frozenset[str]]] = None
         #: Missing numbers, each with the transactions that could still fill it.
-        self._gaps: dict[int, int] = {}
+        self._gaps: dict[int, frozenset[str]] = {}
 
     def look(self) -> Batch:
         with self._sessions() as session:
@@ -114,38 +127,42 @@ class Feed:
                 return Batch(cursor=after)
         # Starts at the end of the log, once nothing can be added before it any more.
         if self._start is None:
-            self._start = self._newest(session), _next_transaction(session)
-        end, running = self._start
-        if _running_since(session) < running:
+            # In this order: whoever has a number up to here had the lock by now.
+            newest = self._newest(session)
+            self._start = newest, _writers(session)
+        end, writers = self._start
+        if writers and writers & _writers(session):
             return Batch()
         self.cursor = end
         return Batch(cursor=end, reset=after is not None)
 
     def _go_on(self, session: Session, cursor: int) -> Batch:
-        # In this order: what has ended by now is visible to the statement after it.
-        ended_before = _running_since(session)
-        rows = session.execute(
-            select(Event.id, Event.operation_id).where(Event.id > cursor).order_by(Event.id).limit(_PAGE)
-        ).all()
-        if not rows:
-            return Batch(cursor=cursor)
-        there = {id_: operation_id for id_, operation_id in rows}
-        settled, wanted, now = cursor, [], None
-        for id_ in range(cursor + 1, rows[-1][0] + 1):
-            if id_ in there:
-                if there[id_] == self._operation_id:
-                    wanted.append(id_)
-            else:
-                if id_ not in self._gaps:
-                    now = now if now is not None else _next_transaction(session)
-                    self._gaps[id_] = now
-                if ended_before < self._gaps[id_]:
-                    break
-            settled = id_
-        self._gaps = {id_: since for id_, since in self._gaps.items() if id_ > settled}
+        wanted: list[int] = []
+        # Twice, because a number can turn out to be missing for good: nobody was writing any more.
+        for _ in range(2):
+            # In this order: what has ended by now is visible to the statement after it.
+            writers = _writers(session) if self._gaps else frozenset()
+            rows = session.execute(
+                select(Event.id, Event.operation_id).where(Event.id > cursor).order_by(Event.id).limit(_PAGE)
+            ).all()
+            if not rows:
+                break
+            there = {id_: operation_id for id_, operation_id in rows}
+            missing = [id_ for id_ in range(cursor + 1, rows[-1][0]) if id_ not in there]
+            empty = {id_ for id_ in missing if id_ in self._gaps and not self._gaps[id_] & writers}
+            if new := [id_ for id_ in missing if id_ not in self._gaps]:
+                # Read after the rows: whoever has one of these numbers holds the lock, or has just ended.
+                self._gaps |= dict.fromkeys(new, _writers(session))
+            blocked = next((id_ for id_ in missing if id_ not in empty), None)
+            settled = blocked - 1 if blocked is not None else rows[-1][0]
+            wanted += [id_ for id_, operation_id in rows if id_ <= settled and operation_id == self._operation_id]
+            self._gaps = {id_: held for id_, held in self._gaps.items() if id_ > settled}
+            cursor = settled
+            if blocked is None or self._gaps[blocked]:
+                break
         events = session.scalars(select(Event).where(Event.id.in_(wanted)).order_by(Event.id)) if wanted else ()
-        self.cursor = settled
-        return Batch([EventRead.model_validate(event) for event in events], cursor=settled)
+        self.cursor = cursor
+        return Batch([EventRead.model_validate(event) for event in events], cursor=cursor)
 
 
 def _message(kind: str, data: object, id_: Optional[int] = None) -> str:

@@ -76,10 +76,10 @@ flowchart LR
 ```
 
 - **The event log is the only source of live changes.** The feed reads it about
-  twice a second for each open page. It holds back an event until every
-  transaction that could still log an earlier one has ended, so a page that
-  continues after the last number it saw misses nothing. A database transaction
-  that stays open after writing therefore delays the feed until it ends.
+  twice a second for each open page. Where a number is missing it stops until every
+  transaction that could still fill it has ended, so a page that continues after
+  the last number it saw misses nothing. A transaction that stays open after
+  writing to the log therefore delays the feed until it ends. Others do not.
 - **An event only says that something changed.** The page then reads its records
   again, so there is one way records reach it, live or not.
 - **If the connection is lost,** the page says so, reads its records every 10

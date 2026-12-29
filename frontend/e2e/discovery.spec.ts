@@ -33,6 +33,49 @@ test("a range is authorised, scanned, and what answered is reviewed", async ({ p
   await expect(page.getByText("Nothing is waiting for review")).toBeVisible();
 });
 
+test("the authorisation box stays where it is while the ranges are typed and checked", async ({ page, lab, request }) => {
+  await request.patch(`${API}/operations/${lab.op}`, { data: { included_ranges: ["10.213.77.0/28"], excluded_ranges: ["10.213.77.2"] } });
+  // Slow enough that every answer arrives while someone is moving on.
+  await page.route("**/scope/check*", async (route) => {
+    await new Promise((done) => setTimeout(done, 300));
+    await route.continue().catch(() => undefined);
+  });
+  await visit(page, lab, "discovery?tab=scan");
+  await page.getByRole("button", { name: "Authorise a range" }).click();
+  const dialog = page.getByRole("dialog");
+  const box = dialog.getByRole("checkbox", { name: /I am authorised/ });
+  const button = dialog.getByRole("button", { name: "Authorise range" });
+  const answer = dialog.getByRole("status");
+  const places = async () => [(await box.boundingBox())!.y, (await button.boundingBox())!.y];
+  const start = await places();
+  const range = dialog.getByLabel("Range", { exact: true });
+  const never = dialog.getByLabel("Never contact");
+  await range.fill("10.213.77.0/28");
+  expect(await places()).toEqual(start);
+
+  // Pressing the mouse leaves the field, which asks again. Letting go has to find the same box.
+  for (const [exclusions, checked] of [["10.213.77.1", true], ["10.213.77.3", false], ["", true]] as const) {
+    await never.click();
+    await never.fill("");
+    if (exclusions) await never.pressSequentially(exclusions);
+    const { x, y, width, height } = (await box.boundingBox())!;
+    await page.mouse.move(x + width / 2, y + height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(100); // as long as a person takes
+    expect(await places()).toEqual(start);
+    await page.mouse.up();
+    await expect(box).toBeChecked({ checked });
+    await expect(answer).toContainText("would be contacted");
+    expect(await places()).toEqual(start);
+  }
+  // Nor does a refusal move anything, and it still refuses.
+  await range.fill("192.168.0.0/24");
+  await never.click();
+  await expect(answer).toContainText("This would be refused");
+  expect(await places()).toEqual(start);
+  await page.screenshot(shot("scan-form-refused"));
+});
+
 test("a scan can be stopped", async ({ page, lab }) => {
   await visit(page, lab, "discovery?tab=scan");
   await page.getByRole("button", { name: "Authorise a range" }).click();

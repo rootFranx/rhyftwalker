@@ -148,12 +148,13 @@ export function ScopeForm({ values = {}, onSaved }: FormProps & { values?: FormV
         </Field>
       )}
       <Exclusions onChange={setExclusions} />
-      <ScanAllowed cidr={cidr} exclusions={exclusions} />
       <label className="flex items-start gap-2.5">
         <input type="checkbox" name="authorised" required className="mt-0.5 size-4 shrink-0 accent-ember" />
         I am authorised to connect to every address in this range for this assessment.
       </label>
       <p className="muted text-xs leading-relaxed">Nothing is contacted until you start a scan.</p>
+      {/* After the box, so that not even a long answer can push it away under the mouse. */}
+      <ScanAllowed cidr={cidr} exclusions={exclusions} />
     </RecordForm>
   );
 }

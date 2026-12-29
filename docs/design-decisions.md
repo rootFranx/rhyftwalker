@@ -47,7 +47,10 @@ works today is described in [Architecture](architecture.md).
   and the token must not be in an address.
 - **Event numbers can appear out of order.** They are given out before the
   transaction ends. Reading "everything after the last" would lose the slower of two
-  writers, so the feed waits for it.
+  writers, so the feed waits for it. Who could still be writing is read from the
+  locks on the table, which are taken before a number and released after the commit
+  is visible. Transaction ids looked simpler and lost events: one that is running
+  can have none yet, or one beyond a snapshot's `xmax`.
 - **An alert is a row and not a notification.** There is one for each kind of trouble
   with each record. A tunnel that flaps raises the count and not the number of alerts.
 - **Not being able to tell is an answer of its own.** An unknown state neither raises
