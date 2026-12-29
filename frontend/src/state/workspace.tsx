@@ -34,7 +34,8 @@ export type WorkspaceName =
   | "routes"
   | "dependencies"
   | "events"
-  | "discovery";
+  | "discovery"
+  | "report";
 
 export interface WorkspaceValue extends Infrastructure {
   operation: Operation;

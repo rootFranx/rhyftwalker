@@ -5,6 +5,7 @@ import { StateGlyph, Time } from "../../components/common";
 import { tunnelKind } from "../../graph/names";
 import { STATE_COLOR } from "../../render/palette";
 import { useWorkspace, useWorkspacePath } from "../../state/workspace";
+import { NotesOn } from "../evidence/Notes";
 
 export const OUTCOME: Record<Outcome, string> = {
   reachable: "route recorded",
@@ -129,15 +130,21 @@ const Notes = ({ title, items }: { title: string; items: string[] }) =>
   ));
 
 /** Every step with what it rests on, so nobody has to take the conclusion on trust. */
-export function Steps({ route }: { route: ExplainedRoute }) {
+export function Steps({ route, current = null, onChoose }: { route: ExplainedRoute; current?: number | null; onChoose?: (step: number) => void }) {
   const path = useWorkspacePath();
   return (
     <ol className="space-y-5" aria-label="Steps">
       {route.steps.map((step, index) => (
-        <li key={index} className="grid grid-cols-[1.5rem_minmax(0,1fr)]">
-          <span className="muted font-mono text-xs leading-6">{index + 1}</span>
+        <li key={index} aria-current={index === current ? "step" : undefined} className={`grid grid-cols-[1.5rem_minmax(0,1fr)] transition-opacity ${current !== null && index !== current ? "opacity-60" : ""}`}>
+          <span className={`font-mono text-xs leading-6 ${index === current ? "text-gold" : "muted"}`}>{index + 1}</span>
           <div className="space-y-1">
-            <p className="break-words leading-relaxed">{step.summary}</p>
+            {onChoose ? (
+              <button type="button" className="break-words text-left leading-relaxed hover:text-gold" onClick={() => onChoose(index)}>
+                {step.summary}
+              </button>
+            ) : (
+              <p className="break-words leading-relaxed">{step.summary}</p>
+            )}
             {step.blocked && <Reasons reasons={[step.blocked]} />}
             <Notes title="Doubt:" items={step.doubts} />
             <Actions actions={step.actions} />
@@ -152,6 +159,7 @@ export function Steps({ route }: { route: ExplainedRoute }) {
                   <span className="muted">
                     <Standing of={item} />, source: {item.source}
                   </span>
+                  <NotesOn id={item.id} />
                 </li>
               ))}
               {step.evidence.length === 0 && <li className="muted">No record supports this step.</li>}

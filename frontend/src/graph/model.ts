@@ -29,8 +29,12 @@ export interface GraphNode extends Trust {
   kind: "host" | "network" | "listener";
   ref: EntityRef;
   label: string;
+  /** Drawn beneath the name: a range or an address. */
+  detail?: string;
   role?: HostRole;
   inScope?: boolean;
+  /** Hosts of a folded network that are not drawn on their own. */
+  folded?: number;
 }
 
 export interface GraphLink extends Trust {
@@ -43,7 +47,7 @@ export interface GraphLink extends Trust {
   label: string;
   state?: TunnelState;
   /** Position among all links joining the same two nodes, in either direction. */
-  parallel: { index: number; count: number; reversed: boolean };
+  parallel: { index: number; count: number };
 }
 
 export interface InfrastructureGraph {

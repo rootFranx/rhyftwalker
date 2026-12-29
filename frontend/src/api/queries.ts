@@ -20,6 +20,7 @@ import type {
   Integration,
   Network,
   NetworkInterface,
+  Note,
   Observation,
   Operation,
   OperationEvent,
@@ -63,6 +64,8 @@ export const useDependencies = (op: string) => useOperationList<Dependency>(op, 
 export const useRoutingEntries = (op: string) => useOperationList<RoutingEntry>(op, "routing-entries");
 export const useIntegrations = (op: string) => useOperationList<Integration>(op, "integrations");
 export const useScopes = (op: string) => useOperationList<DiscoveryScope>(op, "discovery/scopes");
+/** What operators wrote about the records. */
+export const useNotes = (op: string) => useOperationList<Note>(op, "notes");
 /** Every source's account of every record. Only read where it is shown. */
 export const useObservations = (op: string) => useOperationList<Observation>(op, "observations");
 

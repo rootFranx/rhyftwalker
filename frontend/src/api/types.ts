@@ -142,6 +142,8 @@ export interface DeletedOperation {
 export interface RemovalPreview {
   name: string;
   also_removes: { type: RecordType; id: string; name: string }[];
+  /** Notes on it and its parts, which go too. */
+  notes: number;
   blockers: string[];
 }
 
@@ -431,4 +433,24 @@ export interface Integration {
   last_error: string | null;
   warnings: string[];
   created_at: string;
+}
+
+/** How the topology of an operation was arranged. */
+export interface Arrangement {
+  pins: Record<string, { x: number; z: number }>;
+  /** Null until the operator folded or unfolded anything. */
+  folded: string[] | null;
+  camera: { position: [number, number, number]; target: [number, number, number] } | null;
+}
+
+/** What an operator wrote about a record. */
+export interface Note {
+  id: string;
+  operation_id: string;
+  entity_type: RecordType;
+  entity_id: string;
+  body: string;
+  author: string | null;
+  created_at: string;
+  edited_at: string | null;
 }

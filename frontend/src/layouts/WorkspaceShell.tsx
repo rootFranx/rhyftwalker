@@ -13,6 +13,7 @@ import {
 } from "../api/queries";
 import type { Operation, Provenance } from "../api/types";
 import { ErrorNote, Loading, Time } from "../components/common";
+import { Menu } from "../components/Menu";
 import { AlertsButton, AlertsDrawer, AlertStrip } from "../features/alerts/alerts";
 import { RecordDrawer } from "../features/record/RecordDrawer";
 import { assembleInfrastructure } from "../graph/assemble";
@@ -65,18 +66,10 @@ export function WorkspaceShell() {
 }
 
 function RecordMenu({ onChoose }: { onChoose: (request: RecordRequest) => void }) {
-  const menu = useRef<HTMLDetailsElement>(null);
-  const close = () => menu.current?.removeAttribute("open");
   return (
-    <details
-      ref={menu}
-      className="relative z-20"
-      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && close()}
-      onKeyDown={(e) => e.key === "Escape" && close()}
-    >
-      <summary className="btn btn-primary cursor-pointer list-none">Record</summary>
-      <div className="absolute right-0 mt-1 w-40 border border-blood bg-surface py-1">
-        {RECORDABLE.map(([form, label]) => (
+    <Menu label="Record" button="btn-primary" panel="right-0 w-40 py-1">
+      {(close) =>
+        RECORDABLE.map(([form, label]) => (
           <button
             key={form}
             type="button"
@@ -88,9 +81,9 @@ function RecordMenu({ onChoose }: { onChoose: (request: RecordRequest) => void }
           >
             {label}
           </button>
-        ))}
-      </div>
-    </details>
+        ))
+      }
+    </Menu>
   );
 }
 
@@ -120,13 +113,13 @@ function LiveMark() {
 
 const navLink = ({ isActive }: { isActive: boolean }) =>
   `whitespace-nowrap border-b-2 px-5 py-2.5 transition-colors md:border-b-0 md:border-l-2 ${
-    isActive ? "border-ember text-ivory" : "border-transparent text-ivory/65 hover:text-gold"
+    isActive ? "border-ember bg-surface text-ivory" : "border-transparent text-ivory/65 hover:bg-surface hover:text-gold"
   }`;
 
 const isWaiting = (record: Provenance) => record.review_status === "discovered";
 
-/** Set apart from the workspaces: it is where their records come from. */
-function DiscoveryLink({ operationId, waiting }: { operationId: string; waiting: number }) {
+/** Set apart from the workspaces: where their records come from, and where they go. */
+function OtherLinks({ operationId, waiting }: { operationId: string; waiting: number }) {
   return (
     <div className="flex md:mt-3 md:flex-col md:border-t md:border-blood/60 md:pt-3">
       <NavLink to={`/operations/${operationId}/discovery`} className={navLink}>
@@ -137,6 +130,9 @@ function DiscoveryLink({ operationId, waiting }: { operationId: string; waiting:
             <span className="sr-only"> records waiting for review</span>
           </span>
         )}
+      </NavLink>
+      <NavLink to={`/operations/${operationId}/report`} className={navLink}>
+        Report
       </NavLink>
     </div>
   );
@@ -203,7 +199,7 @@ function LoadedShell({ operation }: { operation: Operation }) {
       <div className="grid h-dvh grid-cols-1 grid-rows-[auto_auto_minmax(0,1fr)] md:grid-cols-[12rem_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)]">
         <div className="min-w-0 md:col-span-2">
         <header className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-blood px-5 py-3">
-          <Link to="/" className="font-medium tracking-tight hover:text-gold" title="All operations">
+          <Link to="/" className="font-medium tracking-[0.08em] hover:text-gold" title="All operations">
             RHYFTWALKER
           </Link>
           <h1 className="min-w-24 flex-1 truncate">{operation.name}</h1>
@@ -241,7 +237,7 @@ function LoadedShell({ operation }: { operation: Operation }) {
               {label}
             </NavLink>
           ))}
-          <DiscoveryLink operationId={operation.id} waiting={waiting} />
+          <OtherLinks operationId={operation.id} waiting={waiting} />
         </nav>
         <main className="relative min-h-0 min-w-0 overflow-auto">
           {value ? (

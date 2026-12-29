@@ -1,4 +1,6 @@
 import type {
+  Arrangement,
+  Note,
   Alert,
   AttentionItem,
   ScopeReport,
@@ -242,6 +244,8 @@ export function createLab() {
     deleted: [] as DeletedOperation[],
     files: ["chisel.log", "ligolo-password"],
     trace: trace(),
+    notes: [] as Note[],
+    arrangement: { pins: {}, folded: null, camera: null } as Arrangement,
     events: [
       event(2, "tunnel_state_reported", {
         tunnel_id: "t1",

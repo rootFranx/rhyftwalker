@@ -41,6 +41,8 @@ interface RequestOptions {
   signal?: AbortSignal;
   /** Neither uses the current session nor ends it when refused. */
   anonymous?: boolean;
+  /** Goes on when the page is closed. For small changes only. */
+  keepalive?: boolean;
 }
 
 async function send(path: string, options: RequestOptions): Promise<Response> {
@@ -63,6 +65,7 @@ async function send(path: string, options: RequestOptions): Promise<Response> {
       credentials: "omit",
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: options.signal,
+      keepalive: options.keepalive,
     });
   } catch (cause) {
     if (options.signal?.aborted) throw cause;
@@ -85,6 +88,19 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 /** An answer that keeps coming, to be read as it does. */
 export const openStream = (path: string, params: Record<string, ParamValue>, signal: AbortSignal) =>
   send(path, { params, signal });
+
+/** Shows an answer in a tab of its own. Opened first: a browser only allows it straight after a click. */
+export async function openPage(path: string): Promise<void> {
+  const tab = window.open("", "_blank");
+  if (!tab) throw new ApiError("The browser did not allow a new tab. Download it instead.", null);
+  tab.opener = null;
+  try {
+    tab.location.href = URL.createObjectURL(await (await send(path, {})).blob());
+  } catch (cause) {
+    tab.close();
+    throw cause;
+  }
+}
 
 /** Saves an answer as a file. A plain link could not carry the session. */
 export async function download(path: string, name: string): Promise<void> {

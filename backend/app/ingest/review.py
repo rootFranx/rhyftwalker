@@ -19,6 +19,7 @@ from app.models.event import EventSource
 from app.models.host import Host, HostRole, NetworkInterface
 from app.models.integration import Integration
 from app.models.network import Network
+from app.models.note import Note
 from app.models.provenance import EntityType, Observation, ReviewStatus
 from app.models.routing import RoutingEntry
 from app.models.tunnel import Tunnel, TunnelType
@@ -161,11 +162,15 @@ def settle_conflict(session: Session, observation: Observation, field: str, use_
     )
 
 
-def _move_observations(session: Session, type_: EntityType, old: uuid.UUID, new: uuid.UUID) -> None:
+def _move_evidence(session: Session, type_: EntityType, old: uuid.UUID, new: uuid.UUID) -> None:
+    """What sources and operators said about a record goes on being said about the one that is kept."""
     session.execute(
         update(Observation)
         .where(Observation.entity_type == type_, Observation.entity_id == old)
         .values(entity_id=new)
+    )
+    session.execute(
+        update(Note).where(Note.entity_type == type_.value, Note.entity_id == old).values(entity_id=new)
     )
 
 
@@ -183,7 +188,7 @@ def _absorb(session: Session, type_: EntityType, keep: Any, duplicate: Any) -> N
     keep.last_observed_at = max(seen, default=None)
     if duplicate.stale_since is None and duplicate.last_observed_at is not None:
         keep.stale_since = None
-    _move_observations(session, type_, duplicate.id, keep.id)
+    _move_evidence(session, type_, duplicate.id, keep.id)
     session.flush()
     session.delete(duplicate)
     session.flush()

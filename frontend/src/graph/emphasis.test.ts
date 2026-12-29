@@ -16,7 +16,7 @@ describe("emphasis", () => {
     expect([...routeEmphasis(route).highlighted].sort()).toEqual([
       "host:db", "host:operator", "host:pivot", "interface:i1", "interface:i2", "network:n1", "tunnel:t1",
     ]);
-    expect(routeLegs(route)).toEqual([
+    expect(routeLegs(route.steps)).toEqual([
       { id: "tunnel:t1", reversed: false },
       { id: "interface:i1", reversed: false },
       { id: "interface:i2", reversed: true },
@@ -26,13 +26,13 @@ describe("emphasis", () => {
   it("goes through a gateway by its own address, and onto a range nobody else is recorded on", () => {
     const route = explained("r", ["t1"]);
     route.steps = [{ ...route.steps[1], kind: "gateway", route_id: "x", interface_ids: ["near", "far"] }];
-    expect(routeLegs(route)).toEqual([{ id: "interface:near", reversed: false }, { id: "interface:far", reversed: true }]);
+    expect(routeLegs(route.steps)).toEqual([{ id: "interface:near", reversed: false }, { id: "interface:far", reversed: true }]);
     route.steps = [{ ...route.steps[0], kind: "gateway", route_id: "x", interface_ids: ["near"] }];
     route.steps[0].tunnel_id = null;
-    expect(routeLegs(route)).toEqual([{ id: "route:x", reversed: false }]);
+    expect(routeLegs(route.steps)).toEqual([{ id: "route:x", reversed: false }]);
     // Drawn from another host, so nothing walks along it.
     route.steps = [{ ...route.steps[0], kind: "beyond", interface_ids: [] }];
-    expect(routeLegs(route)).toEqual([]);
+    expect(routeLegs(route.steps)).toEqual([]);
   });
 
   it("sets the step that is blocked apart from the rest", () => {

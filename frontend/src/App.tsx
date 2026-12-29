@@ -19,6 +19,7 @@ const TunnelsPage = lazy(() => import("./features/tunnels/TunnelsPage"));
 const RoutesPage = lazy(() => import("./features/routes/RoutesPage"));
 const DependenciesPage = lazy(() => withCanvasFont(import("./features/dependencies/DependenciesPage")));
 const DiscoveryPage = lazy(() => import("./features/discovery/DiscoveryPage"));
+const ReportPage = lazy(() => import("./features/report/ReportPage"));
 const EventsPage = lazy(() => import("./features/events/EventsPage"));
 
 const createClient = () =>
@@ -50,6 +51,7 @@ export default function App() {
             <Route path="dependencies" element={<DependenciesPage />} />
             <Route path="events" element={<EventsPage />} />
             <Route path="discovery" element={<DiscoveryPage />} />
+            <Route path="report" element={<ReportPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

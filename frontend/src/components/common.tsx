@@ -82,7 +82,7 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
 
 export function Loading({ what }: { what: string }) {
   return (
-    <p role="status" className="muted py-4">
+    <p role="status" className="loading muted py-4">
       Loading {what}…
     </p>
   );

@@ -3,13 +3,14 @@ import { Link } from "react-router-dom";
 import { useImpact, useWrite } from "../../api/queries";
 import type { Dependency } from "../../api/types";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
-import { Empty, ErrorNote, Loading, StateMark } from "../../components/common";
+import { Empty, ErrorNote, Loading, StateMark, Time } from "../../components/common";
 import { assembleDependencies } from "../../graph/assemble";
 import { impactEmphasis, toneOf } from "../../graph/emphasis";
 import { tunnelEnds, tunnelKind, words } from "../../graph/names";
 import type { CanvasHandle } from "../../render/canvas";
 import GraphCanvas2D, { type CanvasEdge, type CanvasNode } from "../../render/GraphCanvas2D";
 import { INFERNO, STATE_COLOR } from "../../render/palette";
+import { Notes } from "../evidence/Notes";
 import { useRecorder } from "../../state/recorder";
 import { useSelection, useWorkspace, useWorkspacePath } from "../../state/workspace";
 
@@ -134,7 +135,7 @@ export default function DependenciesPage() {
           ))}
         </ul>
       </div>
-      <aside aria-label="Failure impact" className="max-h-[50%] space-y-5 overflow-y-auto border-t border-blood bg-surface p-5 lg:max-h-none lg:w-[24rem] lg:shrink-0 lg:border-l lg:border-t-0">
+      <aside aria-label="Failure impact" className="panel space-y-5">
         <label className="block space-y-1.5">
           <span className="font-medium">What if this tunnel fails?</span>
           <select className="field" value={selected?.id ?? ""} onChange={(e) => select(e.target.value ? { type: "tunnel", id: e.target.value } : null)}>
@@ -148,7 +149,13 @@ export default function DependenciesPage() {
         </label>
         {selected && (
           <>
-            <StateMark state={selected.state} />
+            <p className="flex flex-wrap items-baseline gap-x-3">
+              <StateMark state={selected.state} />
+              <span className="muted text-xs">
+                {selected.state_updated_at ? <>reported <Time value={selected.state_updated_at} age /></> : "never reported"}
+                {selected.last_verified_at ? <>, confirmed by its tool <Time value={selected.last_verified_at} age /></> : ", confirmed by no tool"}
+              </span>
+            </p>
             <section aria-live="polite">
               <h2 className="text-2xl font-medium tracking-tight">
                 {impactData ? (impacted.length === 0 ? "Nothing else goes down" : `${impacted.length} more ${impacted.length === 1 ? "tunnel goes" : "tunnels go"} down`) : null}
@@ -193,6 +200,10 @@ export default function DependenciesPage() {
                   );
                 })}
               </ul>
+            </section>
+            <section>
+              <h3 className="mb-2 font-medium">Notes on this tunnel</h3>
+              <Notes key={selected.id} type="tunnel" id={selected.id} />
             </section>
             <Link className="link block w-fit" to={path("topology", { sel: `tunnel:${selected.id}`, impact: "1" })}>
               Show impact on topology

@@ -254,7 +254,7 @@ function RecentEvents() {
   const events = useEvents(workspace.operation.id);
   const past = namesInLog(events.data?.pages[0] ?? []);
   return (
-    <section aria-labelledby="recent-heading" className="lg:col-span-2">
+    <section aria-labelledby="recent-heading">
       <h2 id="recent-heading" className="heading mb-2">
         Latest changes
       </h2>
@@ -302,17 +302,19 @@ export default function OverviewPage() {
   return (
     <div className="mx-auto grid max-w-6xl gap-x-16 gap-y-10 p-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:p-10">
       <div className="space-y-5 lg:col-span-2">
-        <p className="text-lg">
+        <p className="title">
           {plural(hosts.length, "host")}, {plural(networks.length, "network")},{" "}
           {plural(tunnels.length, "tunnel")} and {plural(dependencies.length, "dependency", "dependencies")} recorded
         </p>
         {tunnels.length > 0 && <StateBand />}
       </div>
-      <Attention />
+      <div className="space-y-10">
+        <Attention />
+        <RecentEvents />
+      </div>
       <Vantage />
       <Engagement />
       <Sources />
-      <RecentEvents />
     </div>
   );
 }

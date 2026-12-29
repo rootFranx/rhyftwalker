@@ -1,41 +1,33 @@
 import { Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { curveOf } from "./curve";
+import type { GraphLink } from "../graph/model";
+import { curveOf, middleOfCurve } from "./curve";
+import { OPENING } from "./scene";
 
-/** The control-point formula three-forcegraph applies to curved links. */
-function controlPoint(start: Vector3, end: Vector3, curvature: number, rotation: number) {
-  const line = new Vector3().subVectors(end, start);
-  return line
-    .clone()
-    .multiplyScalar(curvature)
-    .cross(new Vector3(0, 0, 1))
-    .applyAxisAngle(line.clone().normalize(), rotation)
-    .add(new Vector3().addVectors(start, end).divideScalar(2));
-}
+const tunnel = (index: number, count: number): Pick<GraphLink, "kind" | "parallel"> => ({ kind: "tunnel", parallel: { index, count } });
 
 describe("curveOf", () => {
   it.each([2, 3, 5])("separates %i parallel links, whichever way each one runs", (count) => {
-    const [a, b] = [new Vector3(0, 0, 0), new Vector3(100, 20, 10)];
-    for (let mask = 0; mask < 2 ** count; mask++) {
-      const points = Array.from({ length: count }, (_, index) => {
-        const reversed = Boolean(mask & (1 << index));
-        const { curvature, rotation } = curveOf({ parallel: { index, count, reversed } });
-        return reversed ? controlPoint(b, a, curvature, rotation) : controlPoint(a, b, curvature, rotation);
-      });
-      points.forEach((p, i) => points.slice(i + 1).forEach((q) => expect(p.distanceTo(q)).toBeGreaterThan(20)));
+    for (const end of [new Vector3(100, -20, 10), new Vector3(0, 0, 100), new Vector3(-80, 0, -60)]) {
+      const start = new Vector3(0, 0, 0);
+      for (let mask = 0; mask < 2 ** count; mask++) {
+        const points = Array.from({ length: count }, (_, index) =>
+          mask & (1 << index) ? middleOfCurve(end, start, tunnel(index, count)) : middleOfCurve(start, end, tunnel(index, count)),
+        );
+        points.forEach((p, i) => points.slice(i + 1).forEach((q) => expect(p.distanceTo(q)).toBeGreaterThan(20)));
+      }
     }
   });
 
   it.each([2, 3, 4, 5])("keeps %i links apart on screen in the opening view", (count) => {
-    const [a, b] = [new Vector3(0, 0, 0), new Vector3(100, 0, 0)];
-    const heights = Array.from({ length: count }, (_, index) => {
-      const { curvature, rotation } = curveOf({ parallel: { index, count, reversed: false } });
-      return controlPoint(a, b, curvature, rotation).y; // the camera looks along z
-    }).sort((p, q) => p - q);
+    const upwards = new Vector3(0, 1, 0).addScaledVector(OPENING, -OPENING.y).normalize();
+    const heights = Array.from({ length: count }, (_, index) => middleOfCurve(new Vector3(0, 0, 0), new Vector3(100, 0, 0), tunnel(index, count)).dot(upwards)).sort((p, q) => p - q);
     heights.slice(1).forEach((y, i) => expect(y - heights[i]).toBeGreaterThan(8));
   });
 
-  it("draws a lone link straight", () => {
-    expect(curveOf({ parallel: { index: 0, count: 1, reversed: true } }).curvature).toBe(0);
+  it("raises a lone tunnel straight up, and keeps an attachment on the ground", () => {
+    expect(curveOf(tunnel(0, 1))).toMatchObject({ side: 0 });
+    expect(curveOf(tunnel(0, 1)).up).toBeGreaterThan(0);
+    expect(curveOf({ ...tunnel(0, 1), kind: "membership" })).toEqual({ up: 0, side: 0 });
   });
 });

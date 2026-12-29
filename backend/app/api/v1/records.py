@@ -23,6 +23,8 @@ class RemovalPart(BaseModel):
 class RemovalPreview(BaseModel):
     name: str
     also_removes: list[RemovalPart]
+    #: Notes on it and on what goes with it.
+    notes: int
     blockers: list[str]
 
 
@@ -44,6 +46,7 @@ def preview_removal(
         also_removes=[
             RemovalPart(type=type_, id=item.id, name=entity_name(db, item)) for type_, item in plan.parts
         ],
+        notes=plan.notes,
         blockers=plan.blockers,
     )
 

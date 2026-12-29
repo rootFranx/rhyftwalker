@@ -91,6 +91,9 @@ export const server = setupServer(
     searches.push(wanted);
     return HttpResponse.json(found(wanted));
   }),
+  http.get(`${API}/notes`, () => HttpResponse.json(lab.notes)),
+  http.get(`${API}/operations/:id/layout`, () => HttpResponse.json(lab.arrangement)),
+  http.patch(`${API}/operations/:id/layout`, async ({ request }) => HttpResponse.json(Object.assign(lab.arrangement, await record(request)))),
   http.get(`${API}/alerts`, () => HttpResponse.json(lab.alerts)),
   http.get(`${API}/alerts/counts`, () => {
     const active = lab.alerts.filter((item) => item.status === "active");

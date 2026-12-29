@@ -140,6 +140,12 @@ export function describeEvent(event: OperationEvent, names: Names, past: Names =
       const parts = (p.also_removed as unknown[] | undefined)?.length ?? 0;
       return result(`${Record} removed${parts ? `, with ${parts} ${parts === 1 ? "part" : "parts"} of it` : ""}`, null);
     }
+    case "note_added":
+      return result(`Note added to ${record}`, recordRef);
+    case "note_changed":
+      return result(`Note on ${record} edited`, recordRef);
+    case "note_removed":
+      return result(`Note on ${record} removed`, recordRef);
     case "record_discovered":
       return result(`${Record} discovered by ${str("source_name")}`, recordRef);
     case "record_changed":

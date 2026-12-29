@@ -261,6 +261,34 @@ function Find({ typed }: { typed: string }) {
   );
 }
 
+/** The hosts routes usually start from, one click away. */
+function Starts({ onChoose }: { onChoose: (id: string) => void }) {
+  const { hosts, interfaces, tunnels } = useWorkspace();
+  const likely = [...hosts.filter((host) => host.primary_role === "operator"), ...hosts.filter((host) => host.primary_role === "pivot")].slice(0, 8);
+  if (likely.length === 0) return null;
+  return (
+    <ul className="grid gap-3 sm:grid-cols-2" aria-label="Likely starts">
+      {likely.map((host) => {
+        const out = tunnels.filter((tunnel) => tunnel.source_host_id === host.id).length;
+        const addresses = interfaces.filter((item) => item.host_id === host.id).map((item) => item.ip_address);
+        return (
+          <li key={host.id}>
+            <button type="button" className="card-button" onClick={() => onChoose(host.id)}>
+              <span className="flex items-baseline justify-between gap-4">
+                <span className="truncate font-medium">From {hostName(host)}</span>
+                <span className="muted text-xs">{host.primary_role}</span>
+              </span>
+              <span className="muted block truncate text-xs">
+                {out} {out === 1 ? "tunnel" : "tunnels"} out{addresses.length > 0 && <span className="font-mono">, {addresses.join(", ")}</span>}
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export default function RoutesPage() {
   const { hosts, networks, hostById, networkById } = useWorkspace();
   const [params, update] = useViewParams();
@@ -315,9 +343,12 @@ export default function RoutesPage() {
       </div>
       <div className="max-w-6xl space-y-12 p-6 lg:p-10">
         {!from && (
-          <p className="muted max-w-2xl leading-relaxed">
-            Choose where to start. Routes follow recorded networks, routing tables and tunnels, and only as far as each can carry.
-          </p>
+          <div className="max-w-3xl space-y-6">
+            <p className="muted leading-relaxed">
+              Choose where to start. Routes follow recorded networks, routing tables and tunnels, and only as far as each can carry.
+            </p>
+            <Starts onChoose={(id) => update({ from: id, path: null, as: null })} />
+          </div>
         )}
         {from && !to && <Destinations key={from} from={from} />}
         {from && to && from !== to && (

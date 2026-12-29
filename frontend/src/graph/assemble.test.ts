@@ -26,9 +26,9 @@ describe("assembleInfrastructure", () => {
     });
     expect(links.map((l) => l.id)).toEqual(["tunnel:t1", "tunnel:t2", "tunnel:t3"]);
     expect(links.map((l) => l.parallel)).toEqual([
-      { index: 0, count: 3, reversed: false },
-      { index: 1, count: 3, reversed: false },
-      { index: 2, count: 3, reversed: true },
+      { index: 0, count: 3 },
+      { index: 1, count: 3 },
+      { index: 2, count: 3 },
     ]);
   });
 

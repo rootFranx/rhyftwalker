@@ -7,15 +7,18 @@ from app.api.v1 import (
     dependencies,
     discovery,
     events,
+    exports,
     health,
     hosts,
     integrations,
     networks,
+    notes,
     operations,
     provenance,
     records,
     routes,
     routing_entries,
+    topology,
     tunnels,
 )
 
@@ -32,6 +35,9 @@ for module in (
     events,
     alerts,
     provenance,
+    notes,
+    topology,
+    exports,
     discovery,
     integrations,
 ):

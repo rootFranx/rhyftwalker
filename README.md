@@ -30,6 +30,9 @@ test containers.*
   tunnel.
 - **Alerts:** lost tunnels, silent tools, conflicting and out-of-date records, and
   important hosts no route leads to any more. Each stays one alert until it is over.
+- **Operator notes:** on any record, shown beside the evidence and never mixed with it.
+- **Report and export:** an engagement report as one HTML page, and JSON and CSV of the
+  records. What is sensitive can be left out.
 - **History:** an append-only log of every change, with who made it and the values
   before and after. All of it can be searched.
 
@@ -40,7 +43,13 @@ without WebGL. Selecting a route, a weak point or the impact of a tunnel highlig
 it. Parallel tunnels between two hosts are separate links, and two networks that
 use the same address range stay two networks.
 
-It shows recorded state and not live traffic. Recorded changes appear by themselves,
+Networks are plates with their hosts on them, ordered by how many steps they are from
+the operator. A network can be folded into one object, anything can be dragged to where
+it is wanted, and the arrangement and the view are kept with the operation. A route can
+be walked one step at a time.
+
+It shows recorded state and not live traffic, and only moves when something was recorded
+or asked for, or an alert has not been acknowledged. Recorded changes appear by themselves,
 normally within two seconds. The header says when they do not.
 
 ## Network discovery
@@ -90,6 +99,19 @@ routed into it.
 A route is a conclusion from the records and not a test. Nothing is sent to check
 it, and firewalls, address translation and missing return routes are not modelled.
 The model and its limits are in [docs/routing.md](docs/routing.md).
+
+## Engagement report
+
+![The report's drawing of the network, with numbered tunnels](docs/images/report.png)
+
+The report has the scope, a summary, a drawing of the network, every record, the
+important routes with the evidence for each step, single points of failure, open issues,
+a timeline and what could not be verified. Each statement is marked as observed, entered
+by hand, inferred or not verified. It is one file that loads nothing and runs nothing;
+print it from the browser for a PDF.
+
+The client, notes, names of people, MAC addresses, raw evidence and the history can each
+be left out. Addresses and file names of connected tools are never included.
 
 ## Architecture
 

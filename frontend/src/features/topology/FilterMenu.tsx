@@ -1,3 +1,4 @@
+import { Menu } from "../../components/Menu";
 import { FILTERS, toggleHidden } from "../../graph/filter";
 
 interface Props {
@@ -9,11 +10,11 @@ interface Props {
 
 export function FilterMenu({ hidden, left, total, onChange }: Props) {
   return (
-    <details className="group relative bg-void">
-      <summary className={`btn cursor-pointer list-none [&::-webkit-details-marker]:hidden ${hidden.size ? "border-gold text-gold" : ""}`}>
-        Filter{hidden.size > 0 && <span className="font-mono text-xs">{left} of {total}</span>}
-      </summary>
-      <div className="absolute left-0 top-full z-10 mt-1 max-h-[65vh] w-56 space-y-4 overflow-y-auto border border-blood bg-surface p-4">
+    <Menu
+      label={<>Filter{hidden.size > 0 && <span className="font-mono text-xs">{left} of {total}</span>}</>}
+      button={hidden.size ? "border-gold text-gold" : ""}
+      panel="left-0 max-h-[65vh] w-56 space-y-4 overflow-y-auto p-4"
+    >
         {FILTERS.map(({ title, options }) => (
           <fieldset key={title} className="space-y-1.5">
             <legend className="muted mb-1.5 text-xs">{title}</legend>
@@ -28,7 +29,6 @@ export function FilterMenu({ hidden, left, total, onChange }: Props) {
         <button type="button" className="btn w-full" disabled={hidden.size === 0} onClick={() => onChange(null)}>
           Show everything
         </button>
-      </div>
-    </details>
+    </Menu>
   );
 }

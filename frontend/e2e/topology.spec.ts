@@ -110,3 +110,34 @@ test("search reaches an object without touching the canvas", async ({ page, lab 
   await page.keyboard.press("Enter");
   await expect(page.getByRole("complementary", panel).getByText(lab.hosts.unnamed, { exact: true })).toBeVisible();
 });
+
+test("leaving the topology lets go of everything it used", async ({ page, lab }) => {
+  const warnings: string[] = [];
+  page.on("console", (message) => /WebGL contexts/.test(message.text()) && warnings.push(message.text()));
+  await visitCanvas(page, lab, "topology");
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send("Performance.enable");
+  const inUse = async () => {
+    await devtools.send("HeapProfiler.collectGarbage");
+    const { metrics } = await devtools.send("Performance.getMetrics");
+    const of = (name: string) => metrics.find((metric) => metric.name === name)!.value;
+    return { nodes: of("Nodes"), listeners: of("JSEventListeners") };
+  };
+  const menu = page.getByRole("navigation").first();
+  const visit = async () => {
+    await menu.getByRole("link", { name: "Topology" }).click();
+    await page.getByTestId("topology-3d").locator("canvas").first().waitFor();
+    await page.waitForTimeout(300);
+    await menu.getByRole("link", { name: "Hosts" }).click();
+    await page.waitForTimeout(200);
+  };
+  await visit();
+  await visit();
+  const before = await inUse();
+  // More than the sixteen contexts a browser allows at once.
+  for (let i = 0; i < 18; i++) await visit();
+  const after = await inUse();
+  expect(warnings).toEqual([]);
+  expect(after.listeners - before.listeners).toBeLessThan(10);
+  expect(after.nodes - before.nodes).toBeLessThan(100);
+});

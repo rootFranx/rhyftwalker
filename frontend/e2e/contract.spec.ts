@@ -45,7 +45,7 @@ test("the running backend returns exactly the fields the interface expects", asy
     keys<Api.OperationEvent>("id", "operation_id", "event_type", "payload", "source", "actor", "entity_type", "entity_id", "occurred_at", "ingested_at"),
   );
   expect(fields(await get(`/records/host/${lab.hosts.dc}/removal`))).toEqual(
-    keys<Api.RemovalPreview>("name", "also_removes", "blockers"),
+    keys<Api.RemovalPreview>("name", "also_removes", "blockers", "notes"),
   );
   expect(fields(await get(`/dependencies/${lab.tunnels.chisel}/impact`))).toEqual(
     keys<Api.DependencyImpact>("tunnel_id", "impacted_tunnel_ids"),
@@ -140,6 +140,16 @@ test("discovery and integration answers have exactly the fields the interface ex
       "tool_version", "consecutive_failures", "last_attempt_at", "last_success_at", "last_error", "warnings", "created_at",
     ),
   );
+});
+
+test("notes and the arrangement have exactly the fields the interface expects", async ({ lab, request }) => {
+  const fields = (value: object) => Object.keys(value).sort();
+  const made = await request.post(`${API}/notes`, { data: { entity_type: "host", entity_id: lab.hosts.db, body: "Owned by finance" } });
+  expect(fields(await made.json())).toEqual(
+    keys<Api.Note>("id", "operation_id", "entity_type", "entity_id", "body", "author", "created_at", "edited_at"),
+  );
+  const layout = await request.get(`${API}/operations/${lab.op}/layout`);
+  expect(fields(await layout.json())).toEqual(keys<Api.Arrangement>("pins", "folded", "camera"));
 });
 
 test("alerts, attention and scope have exactly the fields the interface expects", async ({ lab, request }) => {

@@ -107,10 +107,10 @@ export default function EventsPage() {
   const total = count.data?.total;
 
   return (
-    <div className="mx-auto max-w-4xl p-6 lg:p-10">
+    <div className="mx-auto max-w-5xl p-6 lg:p-10">
       <header className="mb-8 space-y-4">
         <div>
-          <h2 className="text-xl font-medium">Events</h2>
+          <h2 className="title">Events</h2>
           <p className="muted mt-1" role="status">
             {total === undefined
               ? "Counting…"

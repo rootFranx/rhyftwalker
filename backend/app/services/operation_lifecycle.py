@@ -17,6 +17,7 @@ from app.models.event import Event, EventSource
 from app.models.host import Host, NetworkInterface
 from app.models.integration import Integration
 from app.models.network import Network
+from app.models.note import Note
 from app.models.operation import Operation, OperationStatus
 from app.models.provenance import Observation
 from app.models.routing import RoutingEntry
@@ -86,6 +87,7 @@ def contents(session: Session, operation_id: uuid.UUID) -> dict[str, int]:
         "dependencies": count(Dependency, (Tunnel, Dependency.dependent_tunnel_id == Tunnel.id)),
         "routes": count(RoutingEntry, (Host, RoutingEntry.host_id == Host.id)),
         "observations": count(Observation),
+        "notes": count(Note),
         "scopes": count(DiscoveryScope),
         "jobs": count(DiscoveryJob),
         "integrations": count(Integration),

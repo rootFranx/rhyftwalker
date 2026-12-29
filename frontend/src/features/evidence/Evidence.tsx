@@ -107,12 +107,27 @@ function detail(value: unknown): ReactNode {
   return <span className="font-mono text-xs">{String(value)}</span>;
 }
 
+/** Every value a source and the record disagree on, to be settled where the record is read. */
+export function Disputes({ id }: { id: string }) {
+  const { operation } = useWorkspace();
+  const observations = useObservationsOf(operation.id, id);
+  return observations.data?.flatMap((item) =>
+    openConflicts(item).map(([field, conflict]) => (
+      <ConflictNote key={`${item.id} ${field}`} observation={item} field={field} conflict={conflict} />
+    )),
+  );
+}
+
+/** Shown by OpenPorts, where they are easier to find. */
+const PORTS = ["open_ports", "refused_ports"];
+
 const KIND = { discovery: "Discovery", ligolo: "Ligolo-ng", chisel: "Chisel" };
 
 /** Every source's own account of this record, kept apart from what is recorded. */
 export function EvidenceList({ id }: { id: string }) {
   const { operation } = useWorkspace();
   const observations = useObservationsOf(operation.id, id);
+  const name = useValueName();
   if (observations.error) return <ErrorNote error={observations.error} />;
   if (!observations.data) return <Loading what="evidence" />;
   if (observations.data.length === 0) {
@@ -126,9 +141,6 @@ export function EvidenceList({ id }: { id: string }) {
             {item.source_name}{" "}
             {item.source_name !== KIND[item.source_kind] && <span className="muted font-normal">{KIND[item.source_kind]}</span>}
           </p>
-          {openConflicts(item).map(([field, conflict]) => (
-            <ConflictNote key={field} observation={item} field={field} conflict={conflict} />
-          ))}
           <Facts>
             <Fact name="First seen">
               <Time value={item.first_observed_at} />
@@ -141,7 +153,13 @@ export function EvidenceList({ id }: { id: string }) {
                 <Time value={item.missing_since} age />
               </Fact>
             )}
-            {Object.entries(item.data.details ?? {}).map(([key, value]) => (
+            {Object.entries(item.conflicts).map(([field, conflict]) => (
+              <Fact key={`conflict ${field}`} name={fieldName(field)}>
+                reports <span className="font-mono text-xs">{name(field, conflict.reported)}</span>
+                {conflict.dismissed ? ", you kept the recorded value" : ", not settled"}
+              </Fact>
+            ))}
+            {Object.entries(item.data.details ?? {}).filter(([key]) => !PORTS.includes(key)).map(([key, value]) => (
               <Fact key={key} name={words(key)}>
                 {detail(value)}
               </Fact>

@@ -7,10 +7,10 @@ const trustOf = (record: Provenance) => ({
   stale: record.is_stale,
 });
 
-type UnbundledLink = Omit<GraphLink, "parallel">;
+export type UnbundledLink = Omit<GraphLink, "parallel">;
 
 /** Numbers the links that share two endpoints so a renderer can fan them out. */
-function bundle(links: UnbundledLink[]): GraphLink[] {
+export function bundle(links: UnbundledLink[]): GraphLink[] {
   const groups = new Map<string, UnbundledLink[]>();
   for (const link of links) {
     const key = [link.source, link.target].sort().join("|");
@@ -19,7 +19,7 @@ function bundle(links: UnbundledLink[]): GraphLink[] {
   return [...groups.values()].flatMap((group) =>
     group.map((link, index) => ({
       ...link,
-      parallel: { index, count: group.length, reversed: link.source > link.target },
+      parallel: { index, count: group.length },
     })),
   );
 }
@@ -39,12 +39,20 @@ export function assembleInfrastructure(input: {
   const nodes: GraphNode[] = [];
   const links: UnbundledLink[] = [];
 
+  const addresses = new Map<string, string[]>();
+  for (const { host_id, ip_address } of input.interfaces) addresses.set(host_id, [...(addresses.get(host_id) ?? []), ip_address]);
+  const addressOf = (id: string) => {
+    const [first, ...more] = addresses.get(id) ?? [];
+    return first && (more.length ? `${first} +${more.length}` : first);
+  };
+
   for (const host of input.hosts) {
     nodes.push({
       id: `host:${host.id}`,
       kind: "host",
       ref: { type: "host", id: host.id },
       label: hostName(host),
+      detail: addressOf(host.id),
       role: host.primary_role,
       ...trustOf(host),
     });
@@ -55,6 +63,7 @@ export function assembleInfrastructure(input: {
       kind: "network",
       ref: { type: "network", id: network.id },
       label: networkName(network),
+      detail: network.label ? network.cidr : undefined,
       inScope: network.is_target_scope,
       ...trustOf(network),
     });
