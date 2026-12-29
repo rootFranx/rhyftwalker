@@ -101,8 +101,7 @@ def report_tunnel_state(
 ) -> dict[str, Any]:
     """Report an observed/declared tunnel state.
 
-    Deterministic by design (decision 3 of your Phase 0 approval): a
-    report older than the state currently recorded is never silently
+    A report older than the state currently recorded is logged and not
     applied -- see app.services.tunnel_state_service.
     """
     now = datetime.now(timezone.utc)

@@ -121,9 +121,8 @@ def list_dependencies(operation_id: uuid.UUID, db: Session = Depends(get_db, sco
 
 @router.get("/dependencies/{tunnel_id}", response_model=list[DependencyRead])
 def get_dependencies(tunnel_id: uuid.UUID, db: Session = Depends(get_db, scope="function")) -> list[DependencyRead]:
-    """One-hop list, unchanged from Phase 2: a nonexistent tunnel_id and
-    a real tunnel with no direct dependents both return an empty list.
-    Preserved as-is for response compatibility."""
+    """One hop. A tunnel that does not exist and one that depends on nothing
+    both return an empty list, which existing callers rely on."""
     repo = DependencyRepository(db)
     return [DependencyRead.model_validate(d) for d in repo.list(dependent_tunnel_id=tunnel_id)]
 
@@ -132,15 +131,8 @@ def get_dependencies(tunnel_id: uuid.UUID, db: Session = Depends(get_db, scope="
 def get_dependency_impact(tunnel_id: uuid.UUID, db: Session = Depends(get_db, scope="function")) -> DependencyImpactResponse:
     """Full transitive impact, unlike the one-hop endpoint above.
 
-    Deliberately does 404 here, unlike /dependencies/{tunnel_id}: that
-    endpoint has always treated "no rows found" and "tunnel doesn't
-    exist" as the same empty-list response (a Phase 2 behaviour this
-    change does not touch), but a transitive-impact query needs to know
-    which operation's dependency graph to build, which means looking the
-    tunnel up regardless -- so distinguishing "doesn't exist" (404) from
-    "exists, impacts nothing" (200, empty list) costs nothing extra here
-    and is more honest than it would be to retrofit onto the older
-    endpoint.
+    The tunnel has to be looked up to know which operation's graph to build,
+    so one that does not exist is a 404 here and not an empty list.
     """
     tunnel_repo = TunnelRepository(db)
     tunnel = tunnel_repo.get(tunnel_id)

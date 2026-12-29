@@ -1,7 +1,5 @@
-"""Integration tests for the Phase 2 CRUD endpoints and the
-deterministic tunnel-state rule. Requires a reachable Postgres (see
-conftest.db_engine). Run inside the backend container:
-`docker compose exec backend pytest`.
+"""Creating and reading operations, hosts and tunnels, and the rule for tunnel
+states that arrive out of order. Needs PostgreSQL (see conftest.db_engine).
 """
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -73,9 +71,8 @@ def test_create_tunnel_and_report_state(db_client) -> None:
 
 
 def test_stale_state_report_is_not_applied(db_client) -> None:
-    """Core assertion for decision 3 of your Phase 0 approval
-    (deterministic event handling): an older report must never silently
-    overwrite a newer one, and must still be visible afterward."""
+    """An older report must never overwrite a newer one, and must still be
+    visible afterwards."""
     operation_id = _create_operation(db_client)
     source_id = _create_host(db_client, operation_id, "operator-01")
     target_id = _create_host(db_client, operation_id, "pivot-01")

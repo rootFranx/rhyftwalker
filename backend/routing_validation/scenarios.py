@@ -1,8 +1,8 @@
 """Small networks with answers worked out by hand.
 
 They hold the simulator to something other than the engine. `before` is what the
-engine of commit ad2a829 said, the first version of network-aware routing, so
-the faults that its review found stay known to be found.
+first version of network-aware routing said, so the faults that its review found
+stay known to be found.
 """
 import ipaddress
 from dataclasses import dataclass
@@ -12,13 +12,13 @@ from routing_validation.expected import Expected
 from routing_validation.records import Entry, Interface, Records, Tunnel
 
 #: The version of the engine that `before` comes from.
-OLD_ENGINE = "ad2a829"
+OLD_ENGINE = "the first version"
 
 
 @dataclass
 class Scenario:
     name: str
-    #: Of the pre-merge review of Batch 2. None for one found by the simulator, or never wrong.
+    #: Number in the review of the first version. None for one found by the simulator, or never wrong.
     finding: Optional[int]
     records: Records
     source: str

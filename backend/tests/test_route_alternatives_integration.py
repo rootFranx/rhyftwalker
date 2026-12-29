@@ -1,13 +1,6 @@
-"""Integration tests for GET /api/v1/routes/alternatives (Stage 3.3).
-Requires a reachable Postgres (see conftest.db_client) -- not
-executable in the sandbox this was written in; see
-docs/development/PHASE_3_LOG.md.
-
-The underlying alternative_paths algorithm is already covered by
-tests/test_alternative_paths.py against hand-built graphs; these tests
-only exercise the HTTP/DB layer on top of it (query parameter
-handling, status codes, response shape), not the algorithm's own
-correctness, to avoid duplicating Stage 3.1's coverage.
+"""GET /api/v1/routes/alternatives over HTTP and PostgreSQL: parameters, status
+codes and the form of the answer. The routes themselves are covered by
+test_routing.py.
 """
 import uuid
 

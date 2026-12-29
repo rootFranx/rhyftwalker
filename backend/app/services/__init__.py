@@ -1,3 +1,2 @@
-"""Orchestration services. tunnel_state_service is the Phase 2
-deliverable (deterministic state application); SnapshotService and
-SimulationService arrive with their owning modules in Phase 7/8."""
+"""What takes more than one step: applying tunnel states, removing records, and
+archiving or deleting operations."""

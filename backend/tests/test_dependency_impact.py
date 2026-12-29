@@ -1,7 +1,5 @@
-"""Unit tests for dependency_impact (Stage 3.1), against hand-built
-dependency graphs -- no database involved. Logic verified directly in
-the build environment before being committed here, including a
-deliberate cycle to confirm nx.ancestors terminates correctly."""
+"""dependency_impact against hand-built dependency graphs, a cycle included.
+No database involved."""
 import networkx as nx
 
 from app.intelligence.dependency_engine import dependency_impact

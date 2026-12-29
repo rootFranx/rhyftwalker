@@ -1,10 +1,5 @@
-"""Integration tests for GET /api/v1/routes/single-points-of-failure
-(Stage 3.3). Requires a reachable Postgres -- not executable in the
-sandbox this was written in.
-
-The underlying single_points_of_failure algorithm is already covered by
-tests/test_single_points_of_failure.py against hand-built graphs; these
-tests only exercise the HTTP/DB layer on top of it.
+"""GET /api/v1/routes/single-points-of-failure over HTTP and PostgreSQL. The
+analysis itself is covered by test_routing.py.
 """
 import uuid
 

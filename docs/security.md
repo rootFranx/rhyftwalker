@@ -3,6 +3,27 @@
 RHYFTWALKER runs on one operator's machine. It has no accounts or roles: whoever
 can run commands in its containers is the operator.
 
+## Reporting a vulnerability
+
+Report it privately on GitHub: open the repository's security tab and choose
+**Report a vulnerability**. Only the maintainers can see the report. Please do not
+describe the problem in an issue, a pull request or a discussion.
+
+If that button is not there, open an issue that only asks for a private way to get
+in touch, without any details.
+
+A useful report has:
+
+- the version or commit, and how it was installed;
+- what an attacker needs to have or be able to do beforehand;
+- the steps to repeat it, and what happens.
+
+Never include data from a real engagement: no addresses, host names, credentials,
+backups or screenshots of a client's network. Made-up records are enough.
+
+Only the newest version on the `main` branch gets fixes. What is already known not
+to be protected is listed at the [end of this page](#what-it-does-not-protect-against).
+
 ## Why there is a sign-in at all
 
 Listening only on 127.0.0.1 keeps other machines out. It does not keep out web

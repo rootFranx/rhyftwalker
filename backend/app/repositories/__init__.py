@@ -1,4 +1,2 @@
-"""Query layer; every repository here is scoped by passing operation_id
-(or another FK) as a filter to .list(...) -- see app.repositories.base.
-Real content as of Phase 2; ConnectivityProbe/Snapshot repositories
-arrive with their owning modules in Phase 6/7."""
+"""Query layer. Each repository is limited to an operation by passing
+operation_id, or another foreign key, to .list(...): app.repositories.base."""

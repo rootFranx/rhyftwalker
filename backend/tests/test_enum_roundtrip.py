@@ -1,17 +1,10 @@
-"""Regression test for Stage 3.0: every enum-bearing column must store
-and read back its *value* (e.g. "active"), not its member *name* (e.g.
-"ACTIVE"). This is the mismatch described in PHASE_2_LOG.md / the Phase
-3 plan -- SQLAlchemy's default Enum behaviour sends the member name on
-insert unless values_callable is set, and every Postgres enum type the
-migration creates uses lowercase values as its labels.
+"""Every enum column must store and read back its *value* ("active"), not its
+member *name* ("ACTIVE"). SQLAlchemy sends the name unless values_callable is
+set, and the enum types in PostgreSQL have the lowercase values as labels.
 
-One row is created in every table that has an enum column, and its
-enum field is re-read via a fresh query (not just the in-memory Python
-object, which would pass even if the DB round-trip silently used the
-wrong string) to confirm the stored value, not just the insert, is
-correct. Requires a reachable Postgres, same as the other integration
-tests (see conftest.db_client) -- not executable in the sandbox this
-was written in.
+One row is made in every table that has an enum column, and read back with a
+fresh query: the object in memory would look right even if the database held
+the wrong string.
 """
 from datetime import datetime, timezone
 

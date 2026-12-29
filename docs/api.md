@@ -1,18 +1,11 @@
-# RHYFTWALKER API Reference
+# API reference
 
-Current state as of version 0.7.0. All endpoints are under `/api/v1`.
-This is a living reference to the whole current API surface, not a
-per-phase log -- see `docs/development/PHASE_1_LOG.md`,
-`PHASE_2_LOG.md`, `PHASE_3_LOG.md`, `PHASE_4_LOG.md` and
-`PHASE_5_LOG.md` for what was delivered when and why.
+Version 0.7.0. All endpoints are under `/api/v1`. With `RHYFTWALKER_API_DOCS=true`
+the backend also serves interactive documentation at `/docs`.
 
-Every `uuid.UUID`-typed parameter below is validated by FastAPI/Pydantic
-before any handler code runs: a malformed UUID anywhere -- path or
-query -- returns `422 Unprocessable Entity` automatically. That is not
-repeated under every endpoint below.
+These rules hold everywhere, and are not repeated below:
 
-These rules also hold everywhere, and are not repeated:
-
+- A malformed UUID, in a path or a query, is `422`.
 - A referenced record that does not exist is `404`. One that belongs to a
   different operation is `422`.
 - `PATCH` changes only the fields sent. A field it does not list is `422`,
@@ -20,7 +13,7 @@ These rules also hold everywhere, and are not repeated:
 - Lists are ordered oldest first, and updating a record does not move it.
 - Every request except `/health`, `/health/ready` and `POST /session` needs
   `Authorization: Bearer <token>`; without a valid one it is `401`. Get one for
-  a script with `rhyftwalker token`; see `docs/security.md`.
+  a script with `rhyftwalker token`; see [security.md](security.md).
 - A body must be `application/json` (`415`), at most 10 MB (`413`) and sent
   with its length (`411`). An unknown `Host` is `421`; an `Origin` that is not
   the interface is `403`.
@@ -33,7 +26,7 @@ These rules also hold everywhere, and are not repeated:
 
 ## Health
 
-`GET /health` -- `{"status": "ok", "service": "rhyftwalker-backend"}`.
+- `GET /health` -- `{"status": "ok", "service": "rhyftwalker-backend"}`.
 - `GET /health/ready` -- `200` when the database answers, otherwise `503`.
 
 ## Session
@@ -68,7 +61,7 @@ These rules also hold everywhere, and are not repeated:
   `tunnel`.
 - `DELETE /records/{type}/{id}` -- `204`, or `409` with the reasons. Only for
   records entered by hand that nothing else refers to; the rules are in
-  `docs/operations.md`.
+  [operations.md](operations.md).
 
 ## Hosts
 
@@ -79,9 +72,7 @@ These rules also hold everywhere, and are not repeated:
   operation.
 - `GET /hosts/{host_id}` -> `HostRead`, or `404` if not found.
 - `PATCH /hosts/{host_id}` -- any of `hostname`, `primary_role`,
-  `evidence_source` -> `HostRead`. (Phase 4)
-
-(Phase 2)
+  `evidence_source` -> `HostRead`.
 
 ## Networks
 
@@ -95,8 +86,6 @@ These rules also hold everywhere, and are not repeated:
 - `PATCH /networks/{network_id}` -- `label`, `is_target_scope`. The range
   is fixed, since recorded addresses were checked against it.
 
-(Phase 4)
-
 ## Network interfaces
 
 - `POST /network-interfaces` -- body `{"host_id": uuid, "ip_address": str,
@@ -107,8 +96,6 @@ These rules also hold everywhere, and are not repeated:
 - `PATCH /network-interfaces/{interface_id}` -- `network_id`,
   `interface_name`.
 
-(Phase 4)
-
 ## Tunnels
 
 - `POST /tunnels` -- body `{"operation_id": uuid, "tunnel_type":
@@ -118,8 +105,8 @@ These rules also hold everywhere, and are not repeated:
   "listener_protocol"?: str, "listener_address"?: str,
   "forwards_to"?: str, "evidence_source"?: str}` -> `201`
   `TunnelRead`. `forwards_to` is where a single forwarded port comes out,
-  as the target host sees it: `10.5.0.20:443`. Anything else is `422`. `state` always starts `"unknown"` -- it is never set at
-  creation, only by the state-report endpoint below.
+  as the target host sees it: `10.5.0.20:443`. Anything else is `422`.
+  `state` always starts `"unknown"`; only a state report, below, changes it.
 - `GET /tunnels?operation_id=<uuid>` -> list of `TunnelRead`.
 - `GET /tunnels/{tunnel_id}` -> `TunnelRead`. It includes
   `state_updated_at` (when the state was last reported; null if never) and
@@ -127,26 +114,22 @@ These rules also hold everywhere, and are not repeated:
 - `PATCH /tunnels/{tunnel_id}` -- `target_host_id`, `listener_port`,
   `listener_protocol`, `listener_address`, `forwards_to`,
   `evidence_source`. Not `state`: that only changes
-  through a report, below. (Phase 4)
+  through a report, below.
 - `PATCH /tunnels/{tunnel_id}/state` -- body `{"state":
   "connected"|"reachable"|"unknown"|"disconnected", "source"?:
   "user", "occurred_at"?: ISO-8601 datetime,
   "reporter"?: str}` -> `{"applied": bool, "reason": str | null,
   "tunnel_id": str, "state": str}`.
 
-  **Deterministic by design:** a report whose `occurred_at` is older
+  A report whose `occurred_at` is older
   than the tunnel's current `state_updated_at` is **not applied** --
   `applied: false`, `reason: "stale_relative_to_current_state"`, and
   the tunnel's `state` in the response reflects what it already was,
   unchanged. The stale report is still recorded in the Event log (see
-  `GET /events`) with that same outcome in its payload -- never
-  silently dropped. `404` if `tunnel_id` doesn't exist.
+  `GET /events`) with that same outcome in its payload. `404` if `tunnel_id` doesn't exist.
 
   `occurred_at` must carry a UTC offset and be no more than five minutes
-  in the future, otherwise `422`. (Phase 4)
-
-(Phase 2; the deterministic-staleness rule was an explicit design
-decision approved before Phase 2 implementation began)
+  in the future, otherwise `422`.
 
 ## Dependencies
 
@@ -155,7 +138,7 @@ decision approved before Phase 2 implementation began)
   "routing"|"process"|"host_availability"}` -> `201` `DependencyRead`.
   A tunnel depending on itself is `422`; an exact repeat is `409`.
 - `GET /dependencies?operation_id=<uuid>` -> every `DependencyRead` in the
-  operation. (Phase 4)
+  operation.
 - `PATCH /dependencies/{dependency_id}` -- `dependent_tunnel_id`,
   `depends_on_tunnel_id`, `dependency_type`.
 - `DELETE /dependencies/{dependency_id}` -- `204`. The tunnels stay.
@@ -163,25 +146,18 @@ decision approved before Phase 2 implementation began)
   `dependent_tunnel_id` matches -- **one hop only**, towards
   what this tunnel needs (the opposite direction from `/impact` below). A
   tunnel that depends on nothing and a tunnel that doesn't exist at all both return
-  `[]` -- this endpoint has never distinguished the two, and Stage 3.3
-  did not change that.
+  `[]`.
 - `GET /dependencies/{tunnel_id}/impact` -> `200`
   `{"tunnel_id": uuid, "impacted_tunnel_ids": [uuid, ...]}` -- the
   **full transitive closure**: every tunnel that depends, directly or
   through a chain of other tunnels, on `tunnel_id`. Unlike the one-hop
-  endpoint above, this one `404`s if `tunnel_id` doesn't exist at all
-  (it needs the tunnel's `operation_id` to build the right dependency
-  graph regardless, so the existence check costs nothing extra). A
+  endpoint above, this one is `404` if `tunnel_id` doesn't exist. A
   tunnel that exists but has no dependents returns `200` with
-  `impacted_tunnel_ids: []` -- empty and missing are deliberately
-  different outcomes here.
-
-(Phase 2 for the first two; `/impact` is Stage 3.1 algorithm + Stage
-3.2 endpoint of Phase 3)
+  `impacted_tunnel_ids: []`.
 
 ## Routes
 
-What the answers mean, and what they do not claim: `docs/routing.md`.
+What the answers mean, and what they do not claim: [routing.md](routing.md).
 
 - `GET /routes/trace?operation_id=<uuid>&source=<place>&destination=<place>`
   -> `RouteTrace`. `source` is `host:<id>` or `network:<id>`. `destination`
@@ -214,20 +190,18 @@ forwarded port is reached are not reachable here.
 - `GET /routes/reachable?operation_id=<uuid>&source_host_id=<uuid>` ->
   `{"source_host_id": str, "reachable_host_ids": [str, ...]}`.
   **Unlike `/analyze`, this one does `404`** if `source_host_id` isn't
-  in the operation's graph -- a Phase 2 decision, unchanged here.
+  in the operation.
 - `GET /routes/alternatives?operation_id=<uuid>&source_host_id=<uuid>
   &destination_host_id=<uuid>&k=<int, default 5, 1-20>` -> `200`
   `{"reachable": bool, "detail": str | null, "alternatives": [{"nodes":
   [str,...], "hops": [...], "total_cost": float}, ...]}`, ordered by
   increasing cost, capped at `k` results. Parallel tunnels are separate
   alternatives. `k` outside `[1, 20]` is
-  `422`. Mirrors `/analyze`'s style: a missing or unreachable
-  destination is `reachable: false` with `alternatives: []`, not a
-  `404` -- deliberately consistent with its sibling endpoint, not with
-  `/single-points-of-failure` below.
+  `422`. As with `/analyze`, a missing or unreachable destination is
+  `reachable: false` with `alternatives: []`, not a `404`.
 - `GET /routes/single-points-of-failure?operation_id=<uuid>
   &source_host_id=<uuid>&destination_host_ids=<uuid>&destination_host_ids=<uuid>...`
-  (repeated query param; omit entirely for a vacuous but valid result, or
+  (repeated; without any, every list in the answer is empty, or
   send `every_host=true` for all other hosts)
   -> `200` `{"source_host_id": str,
   "already_unreachable_destination_host_ids": [str,...],
@@ -237,22 +211,10 @@ forwarded port is reached are not reachable here.
   "source_host_id": str, "target_host_id": str,
   "affected_destination_host_ids": [str,...]}, ...]}`.
 
-  **Deliberately inconsistent with `/alternatives`:** `source_host_id`
-  not present in the operation's graph is a `404` here, not a
-  structured empty-ish response -- this endpoint has no single
-  boolean "reachable" outcome to fall back on, so silently reporting
-  "every destination is unreachable" for what is actually a bad
-  `source_host_id` would read as a connectivity finding rather than an
-  invalid parameter. A destination that genuinely is unreachable (as
-  opposed to the source being invalid) is still handled gracefully, in
-  `already_unreachable_destination_host_ids`, not as an error. Omitting
-  `destination_host_ids` is accepted and returns every list empty
-  rather than a `422` -- "find SPOFs for zero destinations" is treated
-  as a meaningful, if vacuous, question.
-
-(`/analyze` and `/reachable`: Phase 2. `/alternatives` and
-`/single-points-of-failure`: Stage 3.1 algorithms + Stage 3.2
-endpoints, Phase 3)
+  Unlike `/alternatives`, a `source_host_id` that is not in the operation is
+  a `404`: an answer that everything is unreachable would look like a finding.
+  Destinations with no route to begin with are listed in
+  `already_unreachable_destination_host_ids`.
 
 ## Events
 
@@ -268,11 +230,9 @@ endpoints, Phase 3)
 
   Newest means most recently logged, so a late report sits where it
   arrived, not where it happened. For the next page, pass the last `id` as
-  `before_id`. (Phase 4)
+  `before_id`.
 
-(Phase 2)
-
-## Provenance (Phase 5)
+## Provenance
 
 - `GET /observations?operation_id=<uuid>&entity_id=<uuid, optional>` -- what
   each source last said about each record: `source_kind`, `source_name`,
@@ -289,7 +249,7 @@ endpoints, Phase 3)
   removed. Networks must have the same range.
 - `GET /routing-entries?operation_id=<uuid>` -- hosts' routing tables.
 
-## Discovery (Phase 5)
+## Discovery
 
 - `GET|POST /discovery/scopes`, `PATCH|DELETE /discovery/scopes/{id}` -- the
   ranges a scan may contact. Create with `cidr` (at most 4,096 addresses),
@@ -307,18 +267,16 @@ endpoints, Phase 3)
 - `POST /discovery/imports` -- `{"operation_id", "host_id"?, "report"}` with
   the collector's output.
 
-## Integrations (Phase 5)
+## Integrations
 
 - `GET|POST /integrations`, `PATCH|DELETE /integrations/{id}`,
   `POST /integrations/{id}/check` (reads the tool now).
 - `GET /integrations/files` -- names of the files a connection can use.
 - Ligolo-ng `config`: `url`, `username`, `password_file`, `verify_tls`.
   Chisel `config`: `url`, `log_file`, `verify_tls`. A password itself is
-  never accepted. See `docs/integrations.md`.
+  never accepted. See [integrations.md](integrations.md).
 
-## Not yet implemented
+## What there is not
 
-No WebSocket endpoint exists yet
-(Phase 6). No endpoint persists a computed route, alternative path, or
-SPOF result to the `Route`/`RouteStep` tables -- every route-intelligence
-endpoint above computes on demand and returns, nothing more.
+There is no push channel: clients poll. Computed routes are not stored; every
+answer about routes is worked out when it is asked for.

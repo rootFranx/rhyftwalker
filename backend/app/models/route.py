@@ -1,12 +1,6 @@
-"""Route and RouteStep: a materialized path through Tunnels.
+"""Route and RouteStep: a stored path through tunnels. Not used yet.
 
-The route engine (app.routing) works routes out on demand; these tables let
-a result be persisted later and let an operator declare an intended route by hand. Not yet wired to any
-persistence code in Phase 2 -- the /routes/analyze endpoint computes and
-returns without writing a Route row; caching a computed route is a small
-Phase 3 addition once alternative-path ranking makes it worthwhile.
-VerificationStatus mirrors Section 2 of the master vision: a
-mathematically valid path is not automatically a verified one.
+app.routing works routes out on demand, and nothing writes to these tables.
 """
 import enum
 import uuid

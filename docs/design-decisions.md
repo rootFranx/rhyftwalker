@@ -1,0 +1,76 @@
+# Design decisions
+
+Choices that are not obvious from the code, with their reasons. How the system
+works today is described in [Architecture](architecture.md).
+
+## Records and evidence
+
+- **Reported and verified are different things.** A tunnel's state has the time it
+  was reported and, separately, the time a tool that manages the tunnel last
+  confirmed it. A person's report never sets the second.
+- **Late reports are logged, not applied.** A state is only replaced by a report
+  about the same time or a later one. The late one is still in the event log.
+- **Events have a number, not a UUID.** Every other record has a UUID. The log is a
+  sequence, and UUIDs do not order.
+- **A listener is part of its tunnel.** A table of listeners would only be needed
+  for one without a tunnel.
+- **Equal ranges stay separate networks.** Sites often use the same private range.
+  Nothing is merged by range or by address; the interface points out possible
+  duplicates and the operator decides.
+- **PostgreSQL only.** There is no SQLite fallback, so tests and use have the same
+  behaviour.
+
+## Discovery
+
+- **Ordinary TCP connections only.** They need no special rights. A host counts as
+  found if it accepts or refuses a connection. Open ports are kept as evidence;
+  no operating system, service or role is guessed from them.
+- **The scope is checked for every connection,** not only at the start. A running
+  scan stops if its scope is changed or switched off.
+- **The same answer from nearly a whole range is discarded** with a warning. A
+  firewall or address translation is probably replying.
+
+## Integrations
+
+- **Read-only.** An adapter reads what a tool says about itself. Creating and
+  controlling tunnels is the tool's work.
+- **A tool that does not answer says nothing about its tunnels.** They become
+  unknown after three failures in a row, not disconnected.
+- **Chisel is read from its health check and log,** because it has no management
+  API. That makes it the weaker of the two adapters.
+
+## Route analysis
+
+- **The first engine only knew hosts and tunnels.** It missed hosts on a pivot's
+  own network, and took one forwarded port for access to the whole host. The
+  present engine reads networks, interfaces and routing entries, and keeps being at
+  a host, passing through it and reaching one port apart.
+- **No scores.** Each step has a basis and an age, and a route is as good as its
+  weakest step.
+- **A separate simulator checks it.** It shares no code with the engine and has
+  found faults that the tests had not.
+- **A tunnel recorded as a port forward gives one port,** and only if *Leads to* is
+  filled in. Before version 0.7.0 it made its whole target reachable. If such a
+  tunnel is really a proxy, record it as SOCKS.
+
+## Interface
+
+- **Parallel tunnels are drawn as separate links,** each on its own arc.
+- **Moving marks show recorded state, not traffic,** and the page says so.
+- **The marks are drawn by RHYFTWALKER,** because the function for it in
+  `three-forcegraph` 1.44 crashes with three.js 0.180. Its
+  `d3ReheatSimulation()` throws as well, which `TopologyCanvas3D.tsx` works around.
+- **Times are left out of the drawn graph.** They change at every refresh, and would
+  cause the canvas to be rebuilt each time.
+- **Cytoscape's `cose` layout only pulls.** A longer `idealEdgeLength` brings nodes
+  closer, so parallel links are loosened with `edgeElasticity`.
+
+## Earlier records
+
+The project was built in stages, each with its own log, after an initial design
+review. This page keeps what still matters from them. The originals are in the Git
+history:
+
+```bash
+git log --diff-filter=D --name-only -- docs/development docs/architecture
+```

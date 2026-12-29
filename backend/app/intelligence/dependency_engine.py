@@ -1,6 +1,5 @@
-"""Dependency-impact analysis over the tunnel-to-tunnel DEPENDS_ON
-graph (Section 8: reverse-BFS dependency traversal, answering "what
-else breaks if this tunnel fails"). Operates on the graph
+"""Dependency-impact analysis over the tunnel-to-tunnel DEPENDS_ON graph:
+what else breaks if this tunnel fails. Operates on the graph
 app.graph.dependency_graph.build_dependency_graph produces.
 """
 import networkx as nx
@@ -12,17 +11,12 @@ def dependency_impact(graph: "nx.DiGraph[str]", tunnel_id: str) -> set[str]:
 
     Graph edges run dependent -> depends_on, so "what breaks if
     tunnel_id fails" is exactly nx.ancestors(graph, tunnel_id): every
-    node with a directed path *to* tunnel_id. That is the reverse-BFS
-    Section 8 calls for -- ancestors in a forward-edge graph is a
-    backward traversal by definition, not a separate algorithm.
+    node with a directed path *to* tunnel_id.
 
     A tunnel with no node in the graph (no dependency rows reference it
     either way) returns an empty set rather than raising -- that is the
     normal case for most tunnels, not an error. A cycle in the
-    dependency data (confirmed directly: nx.ancestors terminates
-    correctly and returns the right finite set even with one present)
-    does not need special-casing here, though it would be worth a data-
-    integrity check elsewhere eventually.
+    dependency data needs no special case: nx.ancestors still terminates.
     """
     if tunnel_id not in graph:
         return set()

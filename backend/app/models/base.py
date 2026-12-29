@@ -38,7 +38,6 @@ def enum_values_callable(enum_cls: type[enum.Enum]) -> list[str]:
     SQLAlchemy's default behaviour sends the member *name* on insert,
     which does not exist as a label in the database type and fails with
     "invalid input value for enum ...". Pass this to every
-    ``SAEnum(...)`` call in this package -- see Stage 3.0 of Phase 3 for
-    where this was found and fixed across all 8 enum columns.
+    ``SAEnum(...)`` call in this package.
     """
     return [member.value for member in enum_cls]

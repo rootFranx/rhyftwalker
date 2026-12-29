@@ -15,7 +15,7 @@ each step names the records it rests on.
 | Dependency | Doubt about a tunnel whose carrier is down |
 
 Rejected records are left out. The code is in `backend/app/routing`. An
-independent simulator checks it: `docs/routing-validation.md`.
+independent simulator checks it: [routing-validation.md](routing-validation.md).
 
 ## Being there, passing through, and being reached
 

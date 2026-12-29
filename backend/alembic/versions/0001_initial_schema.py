@@ -4,12 +4,7 @@ Revision ID: 8f3a2c1d9b4e
 Revises:
 Create Date: 2026-12-24
 
-Hand-authored to mirror app.models exactly, because this sandbox has no
-network access and could not install Alembic/SQLAlchemy to run
-`alembic revision --autogenerate` for real (see
-docs/development/PHASE_2_LOG.md). Verify this against the actual models
-with `alembic check`, or a fresh autogenerate diff, before trusting it
-as the schema of record.
+Written by hand to mirror app.models. `alembic check` compares the two.
 """
 from alembic import op
 import sqlalchemy as sa

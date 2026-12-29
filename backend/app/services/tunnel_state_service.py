@@ -1,12 +1,8 @@
-"""Deterministic tunnel-state application.
+"""Applies reported tunnel states in the order things happened.
 
-Implements decision 3 from your Phase 0 approval: a tunnels materialized
-state is only overwritten by a report that is at least as new (by its
-source-reported occurred_at) as the report currently reflected in it. A
-stale or conflicting report is never silently dropped -- it is still
-appended to the Event log (app.events.bus.record_event) with its outcome
-recorded in the payload, so it stays available for investigation
-(Risk 5 / Section 17 of the architecture review).
+A tunnel's state is only overwritten by a report that is at least as new, by
+its own occurred_at, as the one it reflects now. An older report is not dropped:
+it is logged with its outcome in the payload, so it can still be looked into.
 """
 import uuid
 from datetime import datetime, timezone

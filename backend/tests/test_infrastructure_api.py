@@ -1,6 +1,5 @@
-"""Integration tests for the Phase 4 backend additions: networks and
-interfaces, enrichment, operation isolation, tunnel timestamps, and
-operation-wide dependency and event reads."""
+"""Networks and interfaces, corrections to records, operation isolation, tunnel
+timestamps, and reading dependencies and events of a whole operation."""
 import uuid
 from datetime import datetime, timedelta, timezone
 

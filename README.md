@@ -1,155 +1,225 @@
 # RHYFTWALKER
 
-Network pivoting intelligence & operations platform for authorized
-red-team engagements and isolated lab exercises. See
-`docs/architecture/architecture-review.md` for the Phase 0 architecture
-review, `docs/api/endpoints.md` for the full current API reference,
-`docs/integrations.md` for connecting Ligolo-ng and Chisel,
-`docs/routing.md` for how routes are worked out and how far to trust them, and
-`docs/development/PHASE_1_LOG.md` through `PHASE_5_LOG.md` for what each phase actually delivered (and what it could not verify in
-its build environment).
+RHYFTWALKER maps the pivot infrastructure of an authorised red-team engagement:
+hosts, networks, tunnels and their dependencies. It analyses what routes the
+recorded evidence supports and explains why a route is blocked or uncertain.
 
-## Status
+It observes and records. It does not create tunnels, control the tools that do, or
+exploit anything.
 
-Phase 5 of 10 implemented. What that means concretely:
+![A route from the operator through two pivots to a server, highlighted in the topology and explained step by step](docs/images/topology.png)
 
-- **Working:** the full data model; recording and correcting operations,
-  hosts, networks, interfaces, tunnels and dependencies; the
-  deterministic tunnel-state rule; route, reachability,
-  single-point-of-failure and dependency-impact analysis; and a frontend
-  with seven workspaces over them: Overview, Topology (3D, with a 2D view
-  for browsers without WebGL), Hosts, Tunnels, Route Intelligence,
-  Dependencies and Events. See `docs/development/PHASE_4_LOG.md`.
-- **Discovery:** interface and routing-table collection from the backend's
-  machine or, with a standalone script, any other; TCP host discovery inside
-  ranges you authorise; review of everything found before it counts as
-  confirmed; and evidence kept per source. See
-  `docs/development/PHASE_5_LOG.md`.
-- **Route intelligence:** routes between hosts and networks through
-  interfaces, routing tables and tunnels, limited to what each tunnel can
-  carry; overlapping ranges kept apart; every step with its evidence; and the
-  reason when there is no route. Worked out from records, not tested on the
-  network. See `docs/routing.md`.
-- **Tool adapters:** the Ligolo-ng adapter has been run against the real
-  v0.9.3 proxy and agents in an isolated lab. The Chisel adapter has only been
-  tested with mocked replies and is not verified against a real server. See `docs/integrations.md`.
-- **Protection and upkeep:** sign-in by one-time link, archiving, deletion and
-  removal with a kept history, and backups that are proved to restore. See
-  `docs/security.md` and `docs/operations.md`.
-- **Not yet implemented** -- absent, not stubbed: independent tunnel health
-  checks and WebSocket updates (Phase 6), so every tunnel state is what a
-  person or its tool reported and the interface polls every 15 seconds; the
-  Operation Time Machine (Phase 7); What-if Simulation (Phase 8). The
-  `Route`/`RouteStep` tables exist but nothing persists to them.
+*Screenshots show the running application with made-up records. The scan below is of
+test containers.*
+
+## Capabilities
+
+- **Inventory:** hosts, interfaces, networks, routing entries, tunnels and
+  dependencies, each with its source, its age and its review status.
+- **Discovery:** interface collection, and TCP host discovery inside ranges the
+  operator has authorised.
+- **Tunnel intelligence:** tunnel state read from Ligolo-ng and Chisel, or recorded
+  by hand.
+- **Route analysis:** which hosts and networks can be reached, through what, and
+  how certain that is.
+- **Failure analysis:** single points of failure, and what else goes down with a
+  tunnel.
+- **History:** an append-only log of every change, with who made it and the values
+  before and after.
+
+## Interactive topology
+
+The topology shows hosts, networks and tunnels in 3D, with a 2D view for browsers
+without WebGL. Selecting a route, a weak point or the impact of a tunnel highlights
+it. Parallel tunnels between two hosts are separate links, and two networks that
+use the same address range stay two networks.
+
+It shows recorded state and not live traffic. The interface refreshes every 15
+seconds.
+
+## Network discovery
+
+![An authorised range with one address excluded, the scan settings, and a finished scan](docs/images/discovery.png)
+
+- **On a machine:** a standalone script reads interfaces and the routing table of a
+  workstation or pivot. It contacts nothing, and its output is imported.
+- **On a network:** ordinary TCP connections to ranges the operator has explicitly
+  authorised, up to 4,096 addresses each, with exclusions and a limit on
+  connections per second. The scope is checked for every connection.
+
+What is found waits for review before it counts as confirmed. Open ports are kept
+as evidence; operating systems and roles are not guessed.
+
+## Tunnel intelligence and integrations
+
+Integrations are read-only.
+
+| Source | How it is read | Verification |
+| --- | --- | --- |
+| Ligolo-ng 0.8 or later | The API of its proxy: agents, interfaces, routes, listeners | Run against the real v0.9.3 proxy and agents on Linux, in an isolated lab |
+| Chisel 1.12 or later | Its health check and server log | Mocked responses only. **Not verified against a real server** |
+| Any other tunnel | Recorded by hand | |
+
+A reported state and a state confirmed by the tool itself are kept apart. If a tool
+stops answering, its tunnels become unknown, not disconnected. Setup and limits are
+in [docs/integrations.md](docs/integrations.md).
+
+## Network-aware route analysis
+
+![A route in four steps, each with its limits and the record it rests on](docs/images/route-analysis.png)
+
+Routes are worked out from interfaces, networks, routing tables and tunnels. Each
+tunnel is limited to what it can carry: a SOCKS proxy gives TCP connections from its
+far end, a port forward gives one port, and a Ligolo-ng tunnel carries only what is
+routed into it.
+
+| Result | Meaning |
+| --- | --- |
+| Route recorded | Every step is on record, and nothing recorded speaks against it |
+| Uncertain | A step is out of date, inferred, or depends on a tunnel not known to be up |
+| Part of it | Only part of the network is covered |
+| Single port | Only the listed forwarded ports get there |
+| No route | With the reasons: what is down, missing, misdirected or not recorded |
+
+A route is a conclusion from the records and not a test. Nothing is sent to check
+it, and firewalls, address translation and missing return routes are not modelled.
+The model and its limits are in [docs/routing.md](docs/routing.md).
+
+## Architecture
+
+```mermaid
+flowchart LR
+    browser["Operator's browser"]
+    subgraph docker["Docker, on the operator's machine"]
+        frontend["Interface<br/>React"]
+        backend["Backend<br/>FastAPI"]
+        maintenance["Maintenance<br/>upgrade and backup"]
+        database[("PostgreSQL")]
+    end
+    tools["Ligolo-ng, Chisel"]
+    ranges["Authorised ranges"]
+    browser --> frontend
+    browser --> backend
+    backend --> database
+    maintenance --> database
+    backend -->|reads| tools
+    backend -->|TCP connections| ranges
+```
+
+Collectors and tool adapters report what they saw; one component reconciles those
+reports with what is already recorded, and keeps conflicts for the operator to
+settle. More in [docs/architecture.md](docs/architecture.md).
+
+| Folder | Contents |
+| --- | --- |
+| `backend/` | API, discovery, integrations, route engine, migrations and their tests |
+| `frontend/` | Interface, its unit tests and the browser suite |
+| `infrastructure/` | Docker Compose files for running and testing |
+| `docs/` | Documentation |
+| `scripts/` | Protecting local folders on Windows |
+| `backups/`, `integrations/` | Local files that Git ignores: database backups, tool passwords and logs |
 
 ## Quick start
 
-Needs Docker with Compose 2.24 or later.
+Needs Docker with Compose 2.24 or later. Run the commands from the project folder.
 
-First choose a password for the database. Copy the example, then open the copy
-and put 32 or more random letters and digits after the `=`. Without one, nothing
-starts. Git ignores the copy.
+1. Copy the example settings, then open the copy and set a database password of 32
+   or more random letters and digits. Nothing starts without one.
 
-```bash
-cp infrastructure/docker/.env.example infrastructure/docker/.env
-```
+   ```bash
+   cp infrastructure/docker/.env.example infrastructure/docker/.env
+   ```
 
-```bash
-docker compose -f infrastructure/docker/docker-compose.yml up -d --build --wait
-docker compose -f infrastructure/docker/docker-compose.yml exec backend rhyftwalker link
-```
+2. On Windows, close the folders with local data to other accounts on the machine:
 
-Open the link the second command prints. It signs that browser in and works
-once. The database is created, or backed up and upgraded, by the first command.
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts/protect-folders.ps1
+   ```
 
-- Interface: http://127.0.0.1:4173
-- API: http://127.0.0.1:18080 (18080 because Windows reserves 8000 on some
-  machines)
+3. Build and start it. This also creates the database.
 
-Use `127.0.0.1`, not `localhost`; `docs/security.md` says why.
+   ```bash
+   docker compose -f infrastructure/docker/docker-compose.yml up -d --build --wait
+   ```
 
-On Windows, close `backups/`, `integrations/` and that `.env` to other accounts on
-the machine. Once is enough:
+4. Print a sign-in link, and open it within 10 minutes. It works once.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/protect-folders.ps1
-```
+   ```bash
+   docker compose -f infrastructure/docker/docker-compose.yml exec backend rhyftwalker link
+   ```
 
-To stop, leave out `-v`, which would delete the database:
+The interface is at `http://127.0.0.1:4173` and the API at `http://127.0.0.1:18080`.
+Use `127.0.0.1` and not `localhost`; [docs/security.md](docs/security.md) says why.
+
+To stop it, run the following. Do not add `-v`, which would delete the database.
 
 ```bash
 docker compose -f infrastructure/docker/docker-compose.yml down
 ```
 
-Backup, restore, upgrades, scripts and troubleshooting: `docs/operations.md`.
+Backups, restoring and upgrades are described in
+[docs/operations.md](docs/operations.md).
 
-## Tests
+## Security model and authorised use
 
-Every suite runs in its own Compose project with an in-memory database, on a
-network the development database is not part of.
+Use RHYFTWALKER only on systems you have written permission to assess. Authorising a
+range in the application is a safeguard against mistakes. It does not replace that
+permission.
+
+- It is made for one operator on one machine. There are no user accounts.
+- The interface and the API listen on `127.0.0.1` only. The database has no
+  published port.
+- Access needs a one-time link or a token, both created on the command line.
+  Requests from other web pages and other local ports are refused.
+- The database and the backups are not encrypted. Use full disk encryption.
+
+What is protected, what has been tested and what is not covered is set out in
+[docs/security.md](docs/security.md), together with how to
+[report a vulnerability](docs/security.md#reporting-a-vulnerability).
+
+## Testing and validation
+
+Every suite runs in Docker with its own in-memory database, on a network that the
+real database is not part of.
+
+| Suite | What it checks |
+| --- | --- |
+| Backend | API, access control, discovery, reconciling, routing, migrations, backup and restore, against PostgreSQL |
+| Route validation | The route engine against an independent packet simulator, on random networks |
+| Interface | Components and graph logic |
+| Browser | The production build in Chromium, including attacks from hostile pages |
 
 ```bash
-# Backend: 752 tests, then types and lint
+# Backend, then types and lint
 docker compose -f infrastructure/docker/docker-compose.test.yml run --rm --build tests
 docker compose -f infrastructure/docker/docker-compose.test.yml run --rm tests sh -c "mypy app routing_validation && ruff check ."
 
-# Route engine against an independent simulator, 1 to 2 minutes: docs/routing-validation.md
+# Route validation, 1 to 2 minutes
 docker compose -f infrastructure/docker/docker-compose.test.yml run --rm --no-deps tests python -m routing_validation
 
-# Interface: types, lint, unit tests
+# Interface: types, lint and unit tests
 docker build --target source -t rhyftwalker-frontend-source frontend
 docker run --rm rhyftwalker-frontend-source sh -c "npm run typecheck && npm run lint && npm test"
 
-# Browser, against the production build
+# Browser
 docker compose -f infrastructure/docker/docker-compose.e2e.yml build
 docker compose -f infrastructure/docker/docker-compose.e2e.yml run --rm playwright
 docker compose -f infrastructure/docker/docker-compose.e2e.yml down
 ```
 
-The database tests create and drop every table, so they only run against
-`RHYFTWALKER_TEST_DATABASE_URL`. They stop before changing anything if it is
-unset, names the development database, or its name does not end in `_test`.
-There is no fallback; see `backend/tests/db_safety.py`.
+The route engine has not been compared with real network traffic. See
+[docs/routing-validation.md](docs/routing-validation.md) for what the simulator does
+and does not show.
 
-Screenshots from the browser suite are left in `frontend/test-results/shots`.
+## Documentation
 
-## Dependencies
-
-Backend packages are pinned with hashes in `backend/requirements*.txt`, written
-by `backend/lock.py`, which also checks them for known vulnerabilities. The
-interface is pinned by `package-lock.json`, and every base image by digest.
-
-## Local development without Docker
-
-Needs Python 3.12 or later, Node 22 or later and a PostgreSQL 16 server.
-Backups, and so upgrades of a database that is in use, also need PostgreSQL's
-`pg_dump` and `pg_restore` 16 on the PATH.
-
-Backend, in a virtual environment:
-```bash
-cd backend
-pip install -e ".[dev]"
-cp ../.env.example .env    # put in the database password; see the comments
-createdb rhyftwalker       # once
-createdb rhyftwalker_test  # once; pytest drops every table in this database
-rhyftwalker upgrade
-uvicorn app.main:app --reload --port 18080
-```
-
-In a second terminal, in the same folder and environment:
-```bash
-rhyftwalker link
-pytest                     # needs Linux with iproute2; elsewhere use Docker, above
-```
-
-Frontend:
-```bash
-cd frontend
-cp .env.example .env
-npm ci
-npm run dev
-```
-
-The development server runs on another port, which the API refuses until told.
-Uncomment the two lines for it in `backend/.env` before starting the backend.
-Set `RHYFTWALKER_API_DOCS=true` for interactive documentation at `/docs`.
+- [Architecture](docs/architecture.md)
+- [Operations](docs/operations.md): installing, backups, restoring, upgrading
+- [Integrations](docs/integrations.md): connecting Ligolo-ng and Chisel
+- [Route analysis](docs/routing.md) and
+  [its validation](docs/routing-validation.md)
+- [API reference](docs/api.md)
+- [Security](docs/security.md)
+- [Design decisions](docs/design-decisions.md)
+- [Development](docs/development.md): running without Docker, dependencies, test
+  database

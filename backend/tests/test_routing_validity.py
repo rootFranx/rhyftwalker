@@ -1,5 +1,5 @@
-"""What the pre-merge review of Batch 2 found: routes that could not work, and
-routes that were missed. The numbers are those of its findings.
+"""What a review of the first network-aware route engine found: routes that could
+not work, and routes that were missed. The numbers are those of its findings.
 """
 import pytest
 

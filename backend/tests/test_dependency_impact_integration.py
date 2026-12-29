@@ -1,11 +1,7 @@
-"""Integration tests for GET /api/v1/dependencies/{tunnel_id}/impact
-(Stage 3.3). Requires a reachable Postgres -- not executable in the
-sandbox this was written in.
+"""GET /api/v1/dependencies/{tunnel_id}/impact over HTTP and PostgreSQL.
 
-The underlying dependency_impact algorithm is already covered by
-tests/test_dependency_impact.py against hand-built graphs; these tests
-only exercise the HTTP/DB layer on top of it (tunnel/operation lookup,
-404 handling, response shape).
+The algorithm itself is covered by test_dependency_impact.py. These tests are
+about looking up the tunnel, 404 handling and the form of the answer.
 """
 import uuid
 

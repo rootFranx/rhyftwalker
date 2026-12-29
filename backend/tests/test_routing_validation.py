@@ -158,7 +158,7 @@ WRONG_BEFORE = [case for case in scenarios.SCENARIOS if case.before != case.answ
 
 @pytest.mark.parametrize("case", WRONG_BEFORE, ids=lambda case: case.name)
 def test_the_answers_of_the_old_engine_are_noticed(case: scenarios.Scenario) -> None:
-    """`before` is what the engine of ad2a829 really answered."""
+    """`before` is what the first version of the engine really answered."""
     assert case.simulated() != case.before
 
 

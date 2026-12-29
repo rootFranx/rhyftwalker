@@ -1,13 +1,5 @@
-"""Backward-compatibility check for GET /api/v1/routes/reachable, which
-had no dedicated test before Stage 3.3 even though app/api/v1/routes.py
-was fully rewritten in Stage 3.2 to add the two new endpoints.
-
-/analyze is deliberately not re-tested here: it already has dedicated
-coverage in tests/test_operations_hosts_tunnels.py
-(test_route_analyze_shortest_path, test_route_analyze_unreachable_destination),
-and the full suite passing alongside these new Stage 3.3 tests is itself
-the backward-compatibility evidence for that endpoint -- adding a
-duplicate test for it here was avoided per Stage 3.3 scope.
+"""GET /api/v1/routes/reachable keeps its form. /analyze is covered by
+test_operations_hosts_tunnels.py.
 """
 import uuid
 

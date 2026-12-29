@@ -1,11 +1,7 @@
-"""Tunnel: the central entity in the pivot graph.
+"""Tunnel: the central record of the pivot infrastructure.
 
-Listener attributes (port, protocol) live directly on Tunnel rather than
-a separate Listener table for Phase 2 -- an explicit simplification from
-Section 16 of the architecture review, applied here since the MVP scope
-you approved prioritizes "avoid feature creep." Promote them to their
-own table later if a case appears for a listener with no associated
-tunnel; nothing here blocks that split.
+Where a tunnel listens is part of the tunnel. A listener with no tunnel has no
+record of its own.
 """
 import enum
 import uuid
@@ -72,7 +68,7 @@ class Tunnel(UUIDPrimaryKeyMixin, TimestampMixin, ProvenanceMixin, Base):
     )
     # The occurred_at of the last report actually applied to `state` --
     # the basis for the deterministic staleness check in
-    # app.services.tunnel_state_service (Section 17, decision 3).
+    # app.services.tunnel_state_service.
     state_updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     # When a tool that manages this tunnel last confirmed its state directly.
     # A person's report never sets this.

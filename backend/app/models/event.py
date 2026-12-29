@@ -1,13 +1,9 @@
-"""Event: the append-only log backing both the audit trail and the
-future Operation Time Machine (Section 9 of the architecture review).
+"""Event: the append-only log of everything that happened to an operation.
 
-Deliberate deviation from "every entity uses a UUID primary key" (Section
-6 of the master vision): Event.id is a plain auto-incrementing BigInteger,
-not a UUID, because this table is fundamentally a sequence and UUIDs do
-not order. That id is the "event identity" used, alongside occurred_at
-(the source-reported time) and ingested_at (when Postgres received the
-row), to resolve conflicting reports deterministically -- see
-app.services.tunnel_state_service for where this is applied.
+The one table whose key is a number and not a UUID, because it is a sequence
+and UUIDs do not order. The number says when an event was logged, occurred_at
+when its source says it happened, and ingested_at when PostgreSQL received it.
+app.services.tunnel_state_service uses them to settle conflicting reports.
 """
 import enum
 import uuid

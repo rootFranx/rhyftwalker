@@ -1,6 +1,4 @@
-"""The one real behaviour Phase 1 can honestly claim: the application
-boots, reads configuration, and the health endpoint responds. Everything
-else in this phase is scaffold, not functionality."""
+"""The application boots, reads its configuration, and answers a health check."""
 
 
 def test_health_endpoint_returns_ok(client) -> None:

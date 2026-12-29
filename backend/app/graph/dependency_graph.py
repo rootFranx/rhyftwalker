@@ -1,7 +1,7 @@
 """Builds the tunnel-to-tunnel DEPENDS_ON graph for one operation.
 
 Deliberately separate from app.routing: DEPENDS_ON edges connect Tunnels to
-Tunnels (Section 5 of the architecture review), not places to places.
+Tunnels, not places to places.
 """
 import uuid
 
