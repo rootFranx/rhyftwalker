@@ -1,4 +1,7 @@
 import type {
+  Alert,
+  AttentionItem,
+  ScopeReport,
   ExplainedRoute,
   RouteStep,
   RouteTrace,
@@ -36,6 +39,7 @@ export const host = (id: string, primary_role: HostRole = "pivot", hostname: str
   hostname,
   observed_name: null,
   primary_role,
+  is_important: false,
   ...MANUAL,
   created_at: AT,
   updated_at: AT,
@@ -93,6 +97,7 @@ export const route = (id: string, host_id: string, network_id: string | null, de
   metric: null,
   network_id,
   tunnel_id: null,
+  protocol: null,
   ...MANUAL,
   created_at: AT,
   updated_at: AT,
@@ -180,10 +185,50 @@ export const event = (id: number, event_type: string, payload: Record<string, un
   ingested_at: AT,
 });
 
+export const alert = (id: string, extra: Partial<Alert> = {}): Alert => ({
+  id,
+  operation_id: OP,
+  kind: "tunnel_lost",
+  subject_type: "tunnel",
+  subject_id: "t1",
+  status: "active",
+  severity: "critical",
+  summary: "The tunnel operator → pivot is disconnected.",
+  detail: {},
+  occurrences: 1,
+  first_raised_at: AT,
+  raised_at: AT,
+  ended_at: null,
+  acknowledged_at: null,
+  acknowledged_by: null,
+  ...extra,
+});
+
+/** An active alert the way the attention list shows it. */
+export const attention = (of: Alert, extra: Partial<AttentionItem> = {}): AttentionItem => ({
+  key: `alert:${of.id}`,
+  kind: of.kind,
+  severity: of.severity,
+  title: of.summary,
+  context: [],
+  since: of.raised_at,
+  subject: { type: of.subject_type, id: of.subject_id, name: "operator → pivot" },
+  alert: of,
+  actions: [{ label: "Report its state", form: "tunnel-state", page: null, values: { id: of.subject_id } }],
+  ...extra,
+});
+
 /** operator -(t1,t2)-> pivot -(t3)-> db, with t3 depending on t1. */
 export function createLab() {
   return {
-    operation: { id: OP, name: "Lab", status: "active", scope_definition: {}, created_at: AT } as Operation,
+    operation: {
+      id: OP, name: "Lab", status: "active", scope_definition: {}, client: null, reference: null, description: null,
+      starts_on: null, ends_on: null, rules_of_engagement: null, notes: null, included_ranges: [], excluded_ranges: [],
+      created_at: AT,
+    } as Operation,
+    alerts: [] as Alert[],
+    attention: [] as AttentionItem[],
+    scopeReport: { window: "unset", networks: [], hosts: [], scan_ranges: [] } as ScopeReport,
     hosts: [host("operator", "operator"), host("pivot"), host("db", "target")],
     networks: [network("n1", "192.168.1.0/24", "branch A"), network("n2", "192.168.1.0/24", "branch B")],
     interfaces: [iface("i1", "pivot", "n1", "192.168.1.5"), iface("i2", "db", "n2", "192.168.1.5")],
@@ -230,6 +275,7 @@ const step = (kind: RouteStep["kind"], origin: string, to: string, extra: Partia
     restrictions: [],
     assumptions: [],
     doubts: [],
+    actions: [],
     blocked: null,
     ...extra,
   };
@@ -264,7 +310,7 @@ export function trace(): RouteTrace {
   const broken = explained("r2", ["t2"], { outcome: "unreachable" });
   broken.steps[0] = {
     ...broken.steps[0],
-    blocked: { code: "tunnel_disconnected", message: "The second tunnel is disconnected.", remedy: "Bring it back up.", refs: [] },
+    blocked: { code: "tunnel_disconnected", message: "The second tunnel is disconnected.", remedy: "Bring it back up.", refs: [], actions: [{ label: "Report its state", form: "tunnel-state", page: null, values: { id: "t2" } }] },
   };
   return {
     source: { type: "host", id: "operator", name: "operator" },

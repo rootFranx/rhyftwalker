@@ -6,6 +6,7 @@ import { Field } from "../../components/form";
 import { networkName } from "../../graph/names";
 import { useRecorder } from "../../state/recorder";
 import { useWorkspace } from "../../state/workspace";
+import { ScanAllowed, StandingMark, useStanding } from "../engagement/scope";
 import { RecordForm } from "../record/RecordForm";
 import { JobRow } from "./jobs";
 
@@ -15,7 +16,8 @@ function ScanForm({ scope, onStarted }: { scope: DiscoveryScope; onStarted: () =
   const { operation } = useWorkspace();
   const number = (form: FormData, name: string) => Number(form.get(name));
   return (
-    <div className="border-l border-blood bg-surface p-5">
+    <div className="space-y-5 border-l border-blood bg-surface p-5">
+      <ScanAllowed cidr={scope.cidr} exclusions={scope.exclusions} />
       <RecordForm
         submitLabel={`Scan ${scope.cidr}`}
         onSaved={onStarted}
@@ -69,11 +71,13 @@ function ScopeRow({ scope, busy }: { scope: DiscoveryScope; busy: boolean }) {
   const write = useWrite(operation.id);
   const [configuring, setConfiguring] = useState(false);
   const network = networkById.get(scope.network_id);
+  const standing = useStanding("scan_ranges", scope.id);
   return (
     <li className="space-y-4 border-b border-blood/50 py-4">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div>
           <p className={`font-mono text-base ${scope.enabled ? "" : "text-ivory/65"}`}>{scope.cidr}</p>
+          <StandingMark standing={standing} />
           <p className="muted">
             {network && networkName(network)}
             {scope.exclusions.length > 0 && `, never contacting ${scope.exclusions.join(", ")}`}
@@ -121,7 +125,8 @@ export function ScanPanel() {
               Authorised ranges
             </h3>
             <p className="muted mt-1 leading-relaxed">
-              Scans open ordinary TCP connections, and only to addresses listed here. They start from the machine the backend runs on.
+              Scans open ordinary TCP connections, and only to addresses that are listed here and allowed by the engagement. They
+              start from the machine the backend runs on.
             </p>
           </div>
           <button type="button" className={`btn ${scopes.data.length ? "" : "btn-primary"}`} onClick={() => open({ form: "scope" })}>

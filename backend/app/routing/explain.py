@@ -3,10 +3,12 @@ import hashlib
 from typing import Any, Optional
 
 from app.models.tunnel import TunnelState
+from app.routing import actions as act
 from app.routing.explore import Block, Explorer, Move
 from app.routing.facts import Capability, Forward, TunnelFact
 from app.routing.policy import Basis, Freshness, Standing, weakest
 from app.routing.search import signature
+from app.schemas.action import Action
 from app.schemas.route import (
     ExplainedRoute,
     Outcome,
@@ -20,7 +22,7 @@ from app.schemas.route import (
 
 def reason_of(block: Block) -> RouteReason:
     refs = [RouteRef.model_validate({"type": type_, "id": id_}) for type_, id_ in block.refs]
-    return RouteReason(code=block.code, message=block.message, remedy=block.remedy, refs=refs)
+    return RouteReason(code=block.code, message=block.message, remedy=block.remedy, refs=refs, actions=list(block.actions))
 
 
 def port_name(forward: Optional[Forward]) -> str:
@@ -84,6 +86,38 @@ class Explainer:
             found += move.assumptions
         return found
 
+    def settling(self, move: Move, onward: list[Move]) -> list[Action]:
+        """What the operator can record to settle those doubts, on the way to where the `onward` steps lead."""
+        found: list[Action] = []
+        tunnel = move.tunnel
+        if tunnel is not None and tunnel.state is not TunnelState.DISCONNECTED:
+            if tunnel.state is not TunnelState.CONNECTED or self.explorer.standing_of_tunnel(tunnel).stale:
+                found.append(act.report_state(tunnel))
+            needed = self.facts.down_below(tunnel)
+            if needed is not None:
+                found.append(act.report_state(needed, "Report the state of the other tunnel"))
+            if move.entry is None and move.inferred:
+                into = self._bound_for(onward)
+                cidr = self.facts.networks[into].cidr if into else None
+                found.append(act.route("Record the route into it", tunnel.source, cidr, tunnel=tunnel.id, network=into))
+            elif move.entry is None and move.doubts and tunnel.capability is Capability.UNSTATED:
+                found.append(act.edit_tunnel(tunnel, "Say what kind it is"))
+        if move.kind == "beyond" and move.host is not None:
+            found.append(act.interface(self.facts.hosts[move.host].name, host=move.host, network=move.network))
+        elif move.entry is not None and (move.doubts or self.explorer.standing(move.entry).stale):
+            found.append(act.edit_route(move.entry))
+        return found
+
+    @staticmethod
+    def _bound_for(onward: list[Move]) -> Optional[str]:
+        """The network the traffic is addressed to. A tunnel that opens connections itself sends new traffic."""
+        network = None
+        for move in onward:
+            if move.tunnel is not None and move.tunnel.capability in (Capability.PROXY, Capability.PORT):
+                break
+            network = move.network or network
+        return network
+
     # -- words --------------------------------------------------------------
 
     def _tunnel(self, tunnel: TunnelFact) -> str:
@@ -130,6 +164,9 @@ class Explainer:
                 found.append(f"{port_name(tunnel.forward)} only. Nothing else gets through.")
             elif move.entry is not None:
                 found.append(f"Only addresses in {move.entry.destination}.")
+        if move.entry is not None and move.entry.protocol is not None and move.kind != "beyond":
+            found.append(f"The route {move.entry.name} only lets {move.entry.protocol.upper()} through.")
+        if tunnel is not None:
             if tunnel.listener_port and tunnel.capability in (Capability.PROXY, Capability.PORT):
                 where = tunnel.listener_address or "an address nobody recorded"
                 found.append(f"Entered at {where}, port {tunnel.listener_port}, on {self.facts.hosts[tunnel.source].name}.")
@@ -160,7 +197,7 @@ class Explainer:
 
     # -- whole routes ---------------------------------------------------------
 
-    def step(self, move: Move, origin: RoutePlace) -> RouteStep:
+    def step(self, move: Move, origin: RoutePlace, onward: list[Move]) -> RouteStep:
         standing = self.standing(move)
         assert move.kind is not None
         return RouteStep.model_validate(
@@ -182,6 +219,7 @@ class Explainer:
                 "restrictions": self._restrictions(move),
                 "assumptions": [] if move.inferred else list(move.assumptions),
                 "doubts": self.doubts(move),
+                "actions": [] if move.block else self.settling(move, onward),
                 "blocked": reason_of(move.block) if move.block else None,
             }
         )
@@ -199,8 +237,8 @@ class Explainer:
         """`missing` says which part of a network this route does not lead to."""
         moves = [move for move in path if move.kind]
         steps: list[RouteStep] = []
-        for move in moves:
-            steps.append(self.step(move, steps[-1].to if steps else source))
+        for number, move in enumerate(moves, 1):
+            steps.append(self.step(move, steps[-1].to if steps else source, moves[number:]))
         outcome = self.outcome(path)
         if missing is not None and steps:
             steps[-1].restrictions.append(missing)
@@ -215,6 +253,8 @@ class Explainer:
             carries = f"Only {port}"
         elif Capability.PROXY in carried or Capability.PORT in carried:
             carries = "TCP connections only"
+        elif only := next((move.entry.protocol for move in moves if move.entry and move.entry.protocol), None):
+            carries = f"{only.upper()} only"
         elif Capability.UNSTATED in carried:
             carries = "Not recorded"
         key = hashlib.sha256(repr(signature(path)).encode()).hexdigest()[:16]

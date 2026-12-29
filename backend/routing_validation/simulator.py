@@ -280,6 +280,8 @@ class Simulator:
 
     def _follow(self, host: str, entry: Entry, network: str, protocol: str) -> tuple[bool, list[str]]:
         """Whether an entry puts packets on the network, and the hosts it hands them to."""
+        if entry.protocol not in (None, protocol):
+            return False, []
         if entry.tunnel is not None:
             tunnel = self.by_id[entry.tunnel]
             role = role_of(tunnel)

@@ -29,8 +29,10 @@ from datetime import datetime
 from typing import Any, Optional
 
 from app.models.tunnel import TunnelState
+from app.routing import actions as act
 from app.routing.facts import Address, Area, Capability, EntryFact, Facts, Forward, InterfaceFact, NetworkFact, Range, Row, TunnelFact, address_of, transport_of
 from app.routing.policy import Freshness, Standing, standing_of_record, standing_of_state
+from app.schemas.action import Action
 
 Node = tuple[Any, ...]
 START: Node = ("start",)
@@ -64,6 +66,8 @@ class Block:
     #: What would settle or fix it, when there is something to do.
     remedy: Optional[str] = None
     refs: tuple[tuple[str, str], ...] = ()
+    #: Ways to carry out the remedy.
+    actions: tuple[Action, ...] = ()
 
 
 @dataclass(eq=False, slots=True)
@@ -334,6 +338,7 @@ class Explorer:
                 f"which takes precedence over {self._row_name(row)}.",
                 "Remove or narrow the entry that takes precedence.",
                 self._row_refs(chosen[0]) + self._row_refs(row),
+                (self._correct_row(chosen[0]),),
             )
             for move in self._follow(node, host, row, area, tag):
                 yield self._blocked(move, block)
@@ -372,6 +377,27 @@ class Explorer:
             return
         entry = row.entry
         assert entry is not None
+        via = node[-1]
+        if entry.protocol is None or via == entry.protocol:
+            yield from self._by_entry(node, host, entry, area, tag)
+        elif via is None:
+            # From here on, only what this entry lets through is left.
+            for move in self._by_entry((*node[:-1], entry.protocol), host, entry, area, tag):
+                yield replace(move, source=node)
+        elif self._explains(area):
+            block = Block(
+                "route_other_protocol",
+                f"The route {entry.name} on {self._host(host)} only lets {entry.protocol.upper()} through.",
+                f"Record a route that carries {via.upper()}, or correct this one.", (("route", entry.id),),
+                (
+                    act.edit_route(entry),
+                    act.route(f"Record a route for {via.upper()}", host, entry.range.cidr, protocol=via),
+                ),
+            )  # fmt: skip
+            for move in self._by_entry(node, host, entry, area, tag):
+                yield self._blocked(move, block)
+
+    def _by_entry(self, node: Node, host: str, entry: EntryFact, area: Area, tag: Optional[str]) -> Iterator[Move]:
         if entry.tunnel is not None:
             yield from self._into_tunnel(node, host, entry, area, tag)
         elif entry.gateway is not None:
@@ -383,12 +409,14 @@ class Explorer:
         tunnel = self.facts.tunnels[entry.tunnel or ""]
         refs = (("route", entry.id), ("tunnel", tunnel.id))
         wrong = None
+        fixes = [act.edit_route(entry), act.edit_tunnel(tunnel)]
         if tunnel.source != host:
             wrong = f"starts at {self._host(tunnel.source)}, not at {self._host(host)}"
         elif tunnel.capability is Capability.PORT:
             wrong = "forwards a single port, so it cannot carry a route"
         elif tunnel.target is None:
             wrong = "has no recorded far end"
+            fixes.reverse()
         if wrong is not None:
             if self._explains(area):
                 yield Move(
@@ -396,7 +424,7 @@ class Explorer:
                     block=Block(
                         "route_misconfigured",
                         f"The route {entry.name} on {self._host(host)} points into a tunnel that {wrong}.",
-                        "Correct the route or the tunnel.", refs,
+                        "Correct the route or the tunnel.", refs, tuple(fixes),
                     ),
                 )  # fmt: skip
             return
@@ -429,6 +457,7 @@ class Explorer:
                         f"The route {entry.name} on {self._host(host)} cannot work as recorded: {gateway.text} "
                         f"is not on any network {self._host(host)} is attached to.",
                         "Correct the gateway, or record the interface that leads to it.", (("route", entry.id),),
+                        (act.edit_route(entry), act.interface(self._host(host), host=host)),
                     ),
                 )  # fmt: skip
             return
@@ -498,7 +527,12 @@ class Explorer:
                     "route_into_nothing",
                     f"The route {entry.name} on {self._host(host)} leads into {through}, and no recorded "
                     "address or running tunnel is behind it.",
-                    "If it belongs to a tunnel, start the tunnel or record which one it is.", (("route", entry.id),),
+                    "If it belongs to a tunnel, record which one it is. If not, record the interface.", (("route", entry.id),),
+                    (
+                        *([act.edit_route(entry, "Choose its tunnel")] if self.facts.tunnels_from.get(host) else []),
+                        act.tunnel(f"Record a tunnel from {self._host(host)}", source=host),
+                        act.interface(self._host(host), host=host, name=entry.interface),
+                    ),
                 ),
             )  # fmt: skip
 
@@ -515,8 +549,14 @@ class Explorer:
                     "gateway_unknown",
                     f"{self._host(move.host)} would send this by {entry.name}, but nothing recorded shows where "
                     "that leads.",
-                    "Record the gateway as a host with its interfaces, or the network the route leads to.",
+                    "Record the gateway as a host with its interfaces, or the network the route leads to."
+                    if move.address
+                    else "Record the network the route leads to.",
                     (("route", entry.id),),
+                    (
+                        *([act.host_at(move.address, move.network)] if move.address else []),
+                        act.edit_route(entry, "Say which network it leads to", network=area.network),
+                    ),
                 ),
             )
         else:
@@ -557,6 +597,7 @@ class Explorer:
                     f"sends {wanted} into the tunnel to it.{sent}",
                     f"Add a route for {wanted} into that tunnel on {self._host(host)}.",
                     (("tunnel", tunnel.id), ("host", tunnel.target)),
+                    (act.route("Add the route", host, wanted, tunnel=tunnel.id, network=area.network),),
                 ),
             )
 
@@ -586,18 +627,22 @@ class Explorer:
                 "protocol_conflict",
                 f"{name} is recorded as listening for {(listening or '').upper()} but leading to a "
                 f"{(carried or '').upper()} port. It cannot be both.",
-                "Correct its protocol, or where it leads to.", refs,
+                "Correct its protocol, or where it leads to.", refs, (act.edit_tunnel(tunnel),),
             )  # fmt: skip
         if via is None or carried in (None, via):
             return None
         if tunnel.capability is Capability.PROXY:
-            return Block("tcp_only", f"{name} is a SOCKS proxy, which only carries TCP.", "Use a routed tunnel for UDP.", refs)
+            return Block(
+                "tcp_only", f"{name} is a SOCKS proxy, which only carries TCP.", "Use a routed tunnel for UDP.", refs,
+                (act.routed_tunnel(tunnel.source, tunnel.target),),
+            )  # fmt: skip
         if via == self.protocol:
             return Block("other_protocol", f"{name} only carries {(carried or '').upper()}.", None, refs)
         return Block(
             "tcp_only" if via == "tcp" else "other_protocol",
             f"{name} only carries {(carried or '').upper()}, and what leads to it only carries {via.upper()}.",
             f"Get to {self._host(tunnel.source)} through a routed tunnel." if via == "tcp" else None, refs,
+            (act.routed_tunnel(None, tunnel.source),) if via == "tcp" else (),
         )  # fmt: skip
 
     def _entered(self, node: Node, tunnel: TunnelFact) -> Iterator[Move]:
@@ -614,6 +659,10 @@ class Explorer:
                         f"port{lands}. It carries nothing else.",
                         f"Use a SOCKS or routed tunnel through {self._host(far)} to go further.",
                         (("tunnel", tunnel.id),),
+                        (
+                            act.tunnel("Record a SOCKS tunnel", source=tunnel.source, target=far, type_="socks"),
+                            act.routed_tunnel(tunnel.source, far),
+                        ),
                     ),
                 )
             return
@@ -647,6 +696,10 @@ class Explorer:
                         "beyond its far end is claimed.",
                         "Record the routes that use it, or record it as SOCKS or a port forward.",
                         (("tunnel", tunnel.id),),
+                        (
+                            act.route("Record a route into it", tunnel.source, tunnel=tunnel.id),
+                            act.edit_tunnel(tunnel, "Say what kind it is"),
+                        ),
                     ),
                 )
 
@@ -725,7 +778,7 @@ class Explorer:
             return Block(
                 "listener_unknown",
                 f"Whether the {tunnel.kind} tunnel on {name} accepts connections from other machines is not recorded.",
-                "Record the address it listens on.", refs,
+                "Record the address it listens on.", refs, (act.edit_tunnel(tunnel, "Record the address"),),
             ), None  # fmt: skip
         local = where == "localhost" or (listening is not None and _loopback(listening))
         if local and not inside:
@@ -737,7 +790,7 @@ class Explorer:
             "listener_elsewhere",
             f"The {tunnel.kind} tunnel on {name} only listens on {where}, and this gets to "
             f"{address.text if address else 'its loopback address'}.",
-            f"Find a way to {where} on {name}, or correct the address it listens on.", refs,
+            f"Find a way to {where} on {name}, or correct the address it listens on.", refs, (act.edit_tunnel(tunnel),),
         )  # fmt: skip
         if listening is None:
             return None, None if local else f"Which address of {name} the name {where} stands for is not recorded."
@@ -833,6 +886,7 @@ class Explorer:
                     f"The {tunnel.kind} tunnel from {self._host(tunnel.source)} to {self._host(tunnel.target)} is "
                     "disconnected.",
                     "Bring it back up, or report its state if it already is.", (("tunnel", tunnel.id),),
+                    (act.report_state(tunnel),),
                 ),
             )  # fmt: skip
 
@@ -859,6 +913,13 @@ class Explorer:
             return (("route", row.entry.id),)
         return (("network", row.network or ""),)
 
+    @staticmethod
+    def _correct_row(row: Row) -> Action:
+        if row.entry is not None:
+            return act.edit_route(row.entry, "Edit the entry in the way")
+        assert row.interface is not None
+        return act.edit_interface(row.interface)
+
     def _elsewhere(self, host: Optional[str], by: str, leads_to: Optional[str], area: Area, row: Row) -> Block:
         wanted, other = self.facts.networks[area.network], self.facts.networks[leads_to or ""]
         how = (
@@ -866,12 +927,24 @@ class Explorer:
             if row.entry is None
             else f"{self._host(host)} sends {self._range(area)} by {by}, which leads to {other.name}."
         )
+        remedy: Optional[str] = None
+        actions: tuple[Action, ...] = ()
+        if wanted.range == other.range:
+            remedy, actions = "If the two records are one network, merge them.", (act.merge(wanted, other),)
+        elif row.entry is not None:
+            remedy = f"If this route does lead to {wanted.name}, correct it."
+            actions = (act.edit_route(row.entry, network=wanted.id),)
+        elif wanted.range.length > other.range.length:
+            # A narrower route comes before the network it is part of.
+            remedy = f"If another way leads there, record a route for {wanted.cidr} on {self._host(host)}."
+            actions = (act.route("Record the route", host or "", wanted.cidr, network=wanted.id),)
         return Block(
             "leads_to_other_network",
             f"{how} That is recorded as a "
             f"different network from {wanted.name}, although the addresses overlap.",
-            "If the two records are one network, merge them.",
+            remedy,
             (("network", wanted.id), ("network", other.id), *self._row_refs(row)),
+            actions,
         )
 
 

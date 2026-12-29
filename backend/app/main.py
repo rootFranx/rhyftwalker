@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app import __version__
+from app.alerts.watcher import AlertWatcher
 from app.api.v1.router import api_router
 from app.core.config import get_settings
 from app.core.db import SessionLocal
@@ -30,8 +31,11 @@ async def _background_work(_app: FastAPI) -> AsyncIterator[None]:
         raise RuntimeError(problem)
     fail_interrupted_jobs(SessionLocal)
     poller = IntegrationPoller(SessionLocal, settings.integrations_dir)
+    watcher = AlertWatcher(SessionLocal)
     poller.start()
+    watcher.start()
     yield
+    watcher.stop()
     poller.stop()
 
 

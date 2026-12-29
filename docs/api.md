@@ -40,14 +40,22 @@ These rules hold everywhere, and are not repeated below:
 
 ## Operations
 
-- `POST /operations` -- body `{"name": str, "scope_definition"?: dict}`
-  -> `201` `OperationRead` (`id`, `name`, `status`, `scope_definition`,
-  `created_at`). `status` defaults to `"active"`.
+- `POST /operations` -- body `{"name": str, "scope_definition"?: dict}` and any
+  of the engagement's fields -> `201` `OperationRead`. `status` starts
+  `"active"`. The engagement's fields are `client`, `reference`, `description`,
+  `starts_on` and `ends_on` (dates), `rules_of_engagement`, `notes`,
+  `included_ranges` and `excluded_ranges` (lists of ranges or addresses).
 - `GET /operations` -- no parameters -> list of `OperationRead`.
 - `GET /operations/{operation_id}` -> `OperationRead`, or `404` if no
   operation with that id exists.
 - `PATCH /operations/{operation_id}` -- `name`, `status`
-  (`"active"|"archived"`). Archiving is `409` while a discovery job runs.
+  (`"active"|"archived"`) and the engagement's fields. Archiving is `409` while a discovery job runs.
+- `GET /operations/{operation_id}/scope` -- the `window` of the engagement
+  (`unset`, `before`, `open`, `after`), and the hosts, networks and scan ranges
+  that are not simply inside it, each with its `standing`.
+- `GET /operations/{operation_id}/scope/check?cidr=<range>&exclusions=<range>...`
+  -- what a scan of that range would be answered: `allowed`, `detail`,
+  `standing` and the number of `addresses`. Contacts nothing.
 - `GET /operations/{operation_id}/contents` -- how many of each record it holds.
 - `POST /operations/{operation_id}/delete` -- `{"confirm_name": str,
   "erase_history"?: bool}` -> `204`. Permanent. `409` unless it is archived
@@ -57,8 +65,8 @@ These rules hold everywhere, and are not repeated below:
 ## Removing records
 
 - `GET /records/{type}/{id}/removal` -> `{"name", "also_removes": [...],
-  "blockers": [str, ...]}`. `type` is `host`, `network`, `interface` or
-  `tunnel`.
+  "blockers": [str, ...]}`. `type` is `host`, `network`, `interface`,
+  `tunnel` or `route`.
 - `DELETE /records/{type}/{id}` -- `204`, or `409` with the reasons. Only for
   records entered by hand that nothing else refers to; the rules are in
   [operations.md](operations.md).
@@ -67,12 +75,14 @@ These rules hold everywhere, and are not repeated below:
 
 - `POST /hosts` -- body `{"operation_id": uuid, "hostname"?: str,
   "primary_role"?: "operator"|"pivot"|"target"|"unknown",
-  "evidence_source"?: str}` -> `201` `HostRead`.
+  "is_important"?: bool, "evidence_source"?: str}` -> `201` `HostRead`. With
+  `ip_address`, and optionally `network_id` and `interface_name`, its first
+  interface is recorded in the same step.
 - `GET /hosts?operation_id=<uuid>` -> list of `HostRead` for that
   operation.
 - `GET /hosts/{host_id}` -> `HostRead`, or `404` if not found.
 - `PATCH /hosts/{host_id}` -- any of `hostname`, `primary_role`,
-  `evidence_source` -> `HostRead`.
+  `is_important`, `evidence_source` -> `HostRead`.
 
 ## Networks
 
@@ -111,8 +121,9 @@ These rules hold everywhere, and are not repeated below:
 - `GET /tunnels/{tunnel_id}` -> `TunnelRead`. It includes
   `state_updated_at` (when the state was last reported; null if never) and
   `last_verified_at` (when a connected tool last confirmed the state).
-- `PATCH /tunnels/{tunnel_id}` -- `target_host_id`, `listener_port`,
-  `listener_protocol`, `listener_address`, `forwards_to`,
+- `PATCH /tunnels/{tunnel_id}` -- `source_host_id`, `target_host_id`,
+  `tunnel_type`, `technology` (`409` for a tunnel a tool reported),
+  `listener_port`, `listener_protocol`, `listener_address`, `forwards_to`,
   `evidence_source`. Not `state`: that only changes
   through a report, below.
 - `PATCH /tunnels/{tunnel_id}/state` -- body `{"state":
@@ -130,6 +141,22 @@ These rules hold everywhere, and are not repeated below:
 
   `occurred_at` must carry a UTC offset and be no more than five minutes
   in the future, otherwise `422`.
+
+## Routing entries
+
+One line of a host's routing table.
+
+- `POST /routing-entries` -- body `{"host_id": uuid, "destination": str}` with
+  `gateway`, `tunnel_id` or `interface_name` for where it goes, and optionally
+  `metric`, `network_id` (the recorded network meant, where a range exists more
+  than once), `protocol` (`"tcp"|"udp"`, if only that gets through) and
+  `evidence_source` -> `201`. `destination` is a range, an address or
+  `"default"`. A tunnel must start at that host and be of a kind that carries
+  routes.
+- `GET /routing-entries?operation_id=<uuid>` -- every host's table.
+- `PATCH /routing-entries/{id}` -- the same fields except `host_id`. The
+  destination of a route a source reported is fixed (`409`).
+- Remove one with `DELETE /records/route/{id}`.
 
 ## Dependencies
 
@@ -167,7 +194,8 @@ What the answers mean, and what they do not claim: [routing.md](routing.md).
   `outcome`, `summary`, `routes` best first, `unavailable` routes that
   something blocks, and `reasons` when there is no full route. Every step has
   its `evidence`, `basis`, `freshness`, `restrictions`, `assumptions` and
-  `doubts`. A place given by id that is not in the operation is `404`; a
+  `doubts`. Steps and reasons have `actions`: what the operator can record to
+  settle them, as a `form` with its `values` or a `page`. A place given by id that is not in the operation is `404`; a
   name or address nothing is recorded for is `200` with a `detail`.
 - `GET /routes/reach?operation_id=<uuid>&source=<place>` -> `RouteReach`:
   every host and network of the operation with its `outcome`, the weakest
@@ -222,8 +250,7 @@ forwarded port is reached are not reachable here.
   -> list of `EventRead` (`id`, `operation_id`, `event_type`,
   `payload`, `source`, `actor`, `entity_type`, `entity_id`, `occurred_at`,
   `ingested_at`), newest first. `actor` is `"operator"`, `"token: <name>"`, or
-  null for background work and for events logged before version 0.6.0. Add
-  `record_id=<uuid>` for one record, including one since removed.
+  null for background work and for events logged before version 0.6.0.
   This is the append-only audit log every mutating action writes to --
   including rejected (stale) tunnel-state reports, which still appear
   here with `payload.applied == false`.
@@ -231,6 +258,41 @@ forwarded port is reached are not reachable here.
   Newest means most recently logged, so a late report sits where it
   arrived, not where it happened. For the next page, pass the last `id` as
   `before_id`.
+
+  The whole log is searched, whatever has been read so far. `q` finds events
+  whose every word occurs in a value, in the actor or in the kind of event, or
+  that concern a record that has or had such a name. Also `event_type` (may be
+  repeated), `source`, `record_id` (including one since removed), `since`,
+  `until` (with a UTC offset) and `not_applied=true`.
+- `GET /events/count` -- `{"total": int}` for the same filters.
+- `GET /events/stream?operation_id=<uuid>&after=<event id, optional>` --
+  server-sent events. Needs the `Authorization` header like everything else, so
+  use `fetch` and not `EventSource`.
+
+  | Event | Meaning |
+  | --- | --- |
+  | `ready` | `{"cursor", "reset"}`. Nothing is missed from here on. `reset` means that `after` was too far back to catch up from, so read everything again |
+  | `change` | One `EventRead`, in the order of the log |
+  | `beat` | Every 10 seconds. The connection still works |
+  | `end` | `{"reason"}`: `session` (access has ended), `operation` (deleted) or `busy` (too many connections) |
+
+  Each has an `id`. To continue after a lost connection, send the last one as
+  `after`: nothing is left out and nothing is repeated.
+
+## Alerts
+
+- `GET /alerts?operation_id=<uuid>` -- `kind` (`tunnel_lost`, `tool_silent`,
+  `conflict`, `stale`, `host_unreachable`), `status` (`active`, `recovered`,
+  `closed`), `subject_type` and `subject_id`, `summary`, `occurrences`, and when
+  it was raised, ended and acknowledged. One for each kind and record, however
+  often it happens.
+- `GET /alerts/counts` -- active and unacknowledged ones, by operation.
+- `POST /alerts/acknowledge` -- `{"operation_id", "alerts": [{"id",
+  "occurrence"}]}`. `occurrence` is the number that was seen, so that one raised
+  again since is not covered.
+- `GET /attention?operation_id=<uuid>` -- the active alerts, and failed scans and
+  problems with the engagement, most pressing first. Each has a `title`, its
+  `context` and `actions`.
 
 ## Provenance
 
@@ -247,14 +309,14 @@ forwarded port is reached are not reachable here.
 - `POST /hosts/{id}/merge`, `POST /networks/{id}/merge` -- `{"duplicate_id":
   uuid}`. The duplicate's attachments and evidence move over and it is
   removed. Networks must have the same range.
-- `GET /routing-entries?operation_id=<uuid>` -- hosts' routing tables.
 
 ## Discovery
 
 - `GET|POST /discovery/scopes`, `PATCH|DELETE /discovery/scopes/{id}` -- the
   ranges a scan may contact. Create with `cidr` (at most 4,096 addresses),
   `exclusions`, `network_id` or `label`, and `authorised: true`, which is
-  required. Loopback, link-local and multicast ranges are refused.
+  required. Loopback, link-local and multicast ranges are refused, and so is
+  anything the engagement does not allow.
 - `POST /discovery/jobs` -- `202`. `{"kind": "local", "operation_id", "host_id"?}`
   reads the backend machine's own interfaces. `{"kind": "remote",
   "operation_id", "scope_id", "options"?: {"ports" (at most 32),
@@ -278,5 +340,5 @@ forwarded port is reached are not reachable here.
 
 ## What there is not
 
-There is no push channel: clients poll. Computed routes are not stored; every
+Computed routes are not stored; every
 answer about routes is worked out when it is asked for.

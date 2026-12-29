@@ -77,7 +77,7 @@ test("the collector's file can be imported, and importing it again adds nothing"
 
   await visit(page, lab, "hosts");
   await page.getByRole("button", { name: /build-03/ }).click();
-  await expect(page.getByRole("cell", { name: "10.92.0.0/16" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "10.92.0.0/16", exact: true })).toBeVisible();
   await page.screenshot({ ...shot("host-discovered"), fullPage: true });
 });
 
@@ -140,6 +140,8 @@ test("with reduced motion nothing on the topology moves by itself", async ({ pag
   await page.emulateMedia({ reducedMotion: "reduce" });
   await visitCanvas(page, lab, "topology");
   const canvas = page.locator("[data-testid=topology-3d] canvas").first();
+  // The strip about the lab's lost tunnel takes some of the height.
+  await expect(page.getByRole("alert")).toBeVisible();
   await page.waitForTimeout(500);
   const first = await canvas.screenshot();
   await page.waitForTimeout(700);

@@ -46,6 +46,10 @@ class Api:
         items = [{"type": type_, "id": id_}]
         return self.post("/review", status, operation_id=self.operation, action=action, items=items)
 
+    def set_status(self, status: str) -> None:
+        response = self.client.patch(f"{API}/operations/{self.operation}", json={"status": status})
+        assert response.is_success, response.text
+
     def events(self, *types: str) -> list[dict[str, Any]]:
         """Oldest first."""
         found = reversed(self.get("/events", limit=500))

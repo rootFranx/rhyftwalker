@@ -31,6 +31,8 @@ from app.maintenance.database import (
 )
 
 BEFORE_THIS_BATCH = "2b7c4e9a1f60"
+#: What the published version has.
+LAST_RELEASE = "9c4b7e21d5f8"
 OPERATION = uuid.uuid4()
 
 
@@ -83,6 +85,30 @@ def fill(url: str) -> None:
 def contents(url: str) -> dict:
     with connect(url) as connection:
         return fingerprints(connection)
+
+
+def columns(url: str) -> dict[str, list[str]]:
+    query = """SELECT table_name, column_name FROM information_schema.columns
+               WHERE table_schema = 'public' AND table_name <> 'alembic_version' ORDER BY table_name, ordinal_position"""
+    found: dict[str, list[str]] = {}
+    with connect(url) as connection:
+        for table, column in connection.execute(query):
+            found.setdefault(table, []).append(column)
+    return found
+
+
+def values(url: str, of: dict[str, list[str]]) -> dict[str, list]:
+    """Every value of these columns. An upgrade may add columns, but not touch the ones there were."""
+    with connect(url) as connection:
+        return {
+            table: connection.execute(
+                sql.SQL("SELECT {} FROM {} ORDER BY 1").format(
+                    sql.SQL(", ").join(sql.SQL("{}::text").format(sql.Identifier(name)) for name in names),
+                    sql.Identifier(table),
+                )
+            ).fetchall()
+            for table, names in of.items()
+        }
 
 
 def run(url: str, folder: Path, monkeypatch, *arguments: str) -> int:
@@ -254,21 +280,54 @@ def test_restoring_from_the_command_line_asks_first(server, tmp_path, monkeypatc
     assert contents(url) == before
 
 
+def test_what_this_version_added_is_in_a_backup_too(server, tmp_path) -> None:
+    url = new_database(server)
+    fill(url)
+    with connect(url) as c:
+        c.execute(
+            """UPDATE operations SET client = 'Acme', starts_on = '2026-01-01', included_ranges = '["10.0.0.0/8"]',
+                      excluded_ranges = '["10.0.0.1/32"]', rules_of_engagement = 'Not at night'"""
+        )
+        c.execute("UPDATE hosts SET is_important = true")
+        c.execute(
+            """INSERT INTO routing_entries (id, host_id, destination, gateway, protocol, evidence_source)
+               SELECT gen_random_uuid(), id, '10.5.0.0/24', '10.0.0.1', 'tcp', 'manual' FROM hosts"""
+        )
+        c.execute(
+            """INSERT INTO alerts (id, operation_id, kind, subject_type, subject_id, status, summary, detail, occurrences,
+                                   first_raised_at, raised_at, acknowledged_at, acknowledged_by)
+               SELECT gen_random_uuid(), operation_id, 'host_unreachable', 'host', id, 'active', 'No route', '{"a": [1]}', 2,
+                      now(), now(), now(), 'browser' FROM hosts"""
+        )
+    there = columns(url)
+    original = values(url, there)
+    assert len(original["alerts"]) == len(original["routing_entries"]) == 1
+    made = backups.create_backup(url, tmp_path)
+    with connect(url) as c:
+        c.execute("DELETE FROM alerts")
+        c.execute("UPDATE operations SET excluded_ranges = '[]'")
+    backups.restore_backup(url, made.path, tmp_path)
+    assert values(url, there) == original
+
+
 # -- upgrades --------------------------------------------------------------------
 
 
-def test_upgrading_keeps_every_existing_row_as_it_was(server, tmp_path) -> None:
-    url = new_database(server, BEFORE_THIS_BATCH)
+@pytest.mark.parametrize("version", [BEFORE_THIS_BATCH, LAST_RELEASE])
+def test_upgrading_keeps_every_existing_row_as_it_was(server, tmp_path, version) -> None:
+    url = new_database(server, version)
     fill(url)
+    there = columns(url)
+    was = values(url, there)
+    assert len(was["events"]) == 25 and was["hosts"] and was["operations"]
     original = "SELECT id, operation_id, event_type, payload::text, source, occurred_at, ingested_at FROM events ORDER BY id"
     with connect(url) as connection:
         events = connection.execute(original).fetchall()
     before = contents(url)
     result = upgrades.upgrade_database(url, tmp_path)
-    assert result.before == BEFORE_THIS_BATCH and result.backup is not None
+    assert result.before == version and result.backup is not None
     after = contents(url)
-    unchanged = before.keys() - {"events", "alembic_version"}
-    assert {t: after[t] for t in unchanged} == {t: before[t] for t in unchanged}
+    assert values(url, there) == was
     with connect(url) as connection:
         assert connection.execute(original).fetchall() == events
         # Nobody recorded who acted then, so nothing is claimed now.
@@ -334,12 +393,13 @@ def test_where_a_tunnel_leads_is_filled_in_from_what_its_tool_reported(server) -
         assert c.execute("SELECT id, updated_at FROM tunnels ORDER BY id").fetchall() == edited
 
 
-def test_the_new_migration_can_be_undone(server) -> None:
-    url = new_database(server, BEFORE_THIS_BATCH)
+@pytest.mark.parametrize("version", [BEFORE_THIS_BATCH, LAST_RELEASE])
+def test_the_new_migration_can_be_undone(server, version) -> None:
+    url = new_database(server, version)
     fill(url)
     before = contents(url)
     command.upgrade(alembic_config(url), "head")
-    command.downgrade(alembic_config(url), BEFORE_THIS_BATCH)
+    command.downgrade(alembic_config(url), version)
     assert contents(url) == before
 
 
@@ -379,7 +439,8 @@ def test_a_failed_upgrade_undoes_every_migration_in_it(server, tmp_path) -> None
 def test_an_upgrade_killed_halfway_can_simply_be_run_again(server, tmp_path) -> None:
     url = new_database(server, BEFORE_THIS_BATCH)
     fill(url)
-    before = contents(url)
+    before, there = contents(url), columns(url)
+    was = values(url, there)
     broken_config(url, tmp_path / "versions", 'op.execute("SELECT pg_sleep(60)")')
     script = (
         "import sys; from pathlib import Path; from app.maintenance.upgrade import upgrade_database;"
@@ -405,7 +466,7 @@ def test_an_upgrade_killed_halfway_can_simply_be_run_again(server, tmp_path) -> 
             time.sleep(0.05)
     assert contents(url) == before
     assert upgrades.upgrade_database(url, tmp_path).before == BEFORE_THIS_BATCH
-    assert contents(url)["operations"] == before["operations"]
+    assert values(url, there) == was
 
 
 def test_two_upgrades_do_not_run_at_once(server, tmp_path) -> None:

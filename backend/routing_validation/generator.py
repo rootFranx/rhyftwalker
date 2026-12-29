@@ -99,6 +99,10 @@ def generate(seed: int, number: int) -> tuple[Records, random.Random]:
             entry.network = pick(behind_it)
             entry.destination = found.networks[entry.network or ""]
         found.entries.append(entry)
+    # Chosen apart from the rest, so that every other part of a network stays what it was.
+    apart = random.Random(f"{seed}-{number}-protocols")
+    for entry in found.entries:
+        entry.protocol = apart.choice([None] * 6 + ["tcp", "udp"])
     return found, chance
 
 

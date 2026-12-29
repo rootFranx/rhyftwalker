@@ -4,6 +4,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.api.v1.interfaces import add_interface
 from app.api.v1.validation import apply_changes, require_operation, visible
 from app.core.db import get_db
 from app.events.bus import record_event
@@ -12,6 +13,7 @@ from app.ingest.review import confirm_present_fields
 from app.models.event import EventSource
 from app.repositories.host import HostRepository
 from app.schemas.host import HostCreate, HostRead, HostUpdate
+from app.schemas.network import NetworkInterfaceCreate
 
 router = APIRouter(prefix="/hosts", tags=["hosts"])
 
@@ -24,6 +26,7 @@ def create_host(payload: HostCreate, db: Session = Depends(get_db, scope="functi
         operation_id=payload.operation_id,
         hostname=payload.hostname,
         primary_role=payload.primary_role,
+        is_important=payload.is_important,
         evidence_source=payload.evidence_source,
     )
     confirm_present_fields(host)
@@ -35,6 +38,14 @@ def create_host(payload: HostCreate, db: Session = Depends(get_db, scope="functi
         about=host,
         payload={"host_id": str(host.id), "hostname": host.hostname, "record": snapshot_of(host)},
     )
+    if payload.ip_address is not None:
+        add_interface(
+            db, host,
+            NetworkInterfaceCreate(
+                host_id=host.id, network_id=payload.network_id, ip_address=payload.ip_address,
+                interface_name=payload.interface_name,
+            ),
+        )  # fmt: skip
     return HostRead.model_validate(host)
 
 

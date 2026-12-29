@@ -53,6 +53,8 @@ class Entry:
     network: Optional[str] = None
     metric: Optional[int] = None
     old: bool = False
+    #: "tcp" or "udp" when nothing else gets through by it.
+    protocol: Optional[str] = None
 
 
 @dataclass

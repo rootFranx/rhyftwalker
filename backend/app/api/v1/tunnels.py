@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.v1.validation import apply_changes, require_in_operation, require_operation, visible
@@ -13,6 +14,7 @@ from app.ingest.reconcile import snapshot_of
 from app.ingest.review import confirm_present_fields
 from app.models.event import EventSource
 from app.models.host import Host
+from app.models.provenance import Observation
 from app.repositories.tunnel import TunnelRepository
 from app.schemas.tunnel import TunnelCreate, TunnelRead, TunnelStateReport, TunnelUpdate
 from app.services.tunnel_state_service import TunnelNotFoundError, apply_tunnel_state_report
@@ -77,11 +79,16 @@ def update_tunnel(
     if tunnel is None:
         raise HTTPException(status_code=404, detail="Tunnel not found")
     changes = payload.model_dump(exclude_unset=True)
-    if changes.get("target_host_id") is not None:
-        require_in_operation(
-            db, Host, changes["target_host_id"], tunnel.operation_id, "Target host"
-        )
-        _require_distinct_hosts(tunnel.source_host_id, changes["target_host_id"])
+    for name, label in (("source_host_id", "Source host"), ("target_host_id", "Target host")):
+        if changes.get(name) is not None:
+            require_in_operation(db, Host, changes[name], tunnel.operation_id, label)
+    _require_distinct_hosts(
+        changes.get("source_host_id", tunnel.source_host_id), changes.get("target_host_id", tunnel.target_host_id)
+    )
+    if changes.get("technology", tunnel.technology) is not tunnel.technology:
+        reported_by = db.scalars(select(Observation.source_name).where(Observation.entity_id == tunnel.id)).first()
+        if reported_by is not None:
+            raise HTTPException(status_code=409, detail=f"{reported_by} reported this tunnel, so its technology is known.")
     changed = apply_changes(tunnel, changes)
     if changed:
         record_event(

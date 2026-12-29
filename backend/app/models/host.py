@@ -3,7 +3,7 @@ import enum
 import uuid
 from typing import Optional, TYPE_CHECKING
 
-from sqlalchemy import Enum as SAEnum, ForeignKey, String
+from sqlalchemy import Boolean, Enum as SAEnum, ForeignKey, String
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -37,6 +37,8 @@ class Host(UUIDPrimaryKeyMixin, TimestampMixin, ProvenanceMixin, Base):
     # The best label a source could give when no hostname is known, such as an
     # address. Shown as a name, but never treated as an identified hostname.
     observed_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    #: The operator wants to know when no route leads here any more.
+    is_important: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
 
     operation: Mapped["Operation"] = relationship(back_populates="hosts")
     interfaces: Mapped[list["NetworkInterface"]] = relationship(

@@ -1,12 +1,14 @@
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { isActive, useEvents, useJobs } from "../../api/queries";
+import { isActive, useAttention, useEvents, useJobs } from "../../api/queries";
 import { useReach, useWeakPoints } from "../../api/analysis";
 import type { TunnelState } from "../../api/types";
-import { Empty, ErrorNote, StateGlyph, StateMark, Time } from "../../components/common";
+import { Empty, ErrorNote, Loading, StateMark, Time } from "../../components/common";
 import { HostPicker } from "../../components/form";
-import { hostName, tunnelEnds, tunnelKind } from "../../graph/names";
+import { hostName, tunnelEnds } from "../../graph/names";
 import { STATE_COLOR } from "../../render/palette";
+import { AttentionRow } from "../alerts/alerts";
+import { Engagement } from "../engagement/Engagement";
 import { IntegrationMark } from "../discovery/ToolsPanel";
 import { countOf, ReachCounts } from "../routes/reach";
 import { useRecorder } from "../../state/recorder";
@@ -48,69 +50,36 @@ function StateBand() {
   );
 }
 
+const SHOWN = 8;
+
+/** Every active alert and whatever else is wrong with the operation, most pressing first. The backend decides. */
 function Attention() {
-  const { tunnels, hosts, hostById, integrations } = useWorkspace();
-  const path = useWorkspacePath();
-  const items: { key: string; to: string; mark: ReactNode; title: string; reason: ReactNode }[] = [];
-  for (const item of integrations.filter((i) => i.last_error)) {
-    items.push({
-      key: item.id,
-      to: path("discovery", { tab: "tools" }),
-      mark: <span className="block size-3 bg-crimson" aria-hidden="true" />,
-      title: `${item.name} is not answering`,
-      reason: item.last_error,
-    });
-  }
-  for (const state of ["disconnected", "unknown"] as const) {
-    for (const tunnel of tunnels.filter((t) => t.state === state)) {
-      items.push({
-        key: tunnel.id,
-        to: path("tunnels", { sel: `tunnel:${tunnel.id}` }),
-        mark: <StateGlyph state={state} />,
-        title: tunnelEnds(tunnel, hostById),
-        reason: (
-          <>
-            <span className="font-mono text-xs">{tunnelKind(tunnel)}</span>{" "}
-            {tunnel.state_updated_at ? (
-              <>reported {state} <Time value={tunnel.state_updated_at} age /></>
-            ) : (
-              "has never been reported on"
-            )}
-          </>
-        ),
-      });
-    }
-  }
-  const connected = new Set(tunnels.flatMap((t) => [t.source_host_id, t.target_host_id]));
-  for (const host of hosts.filter((h) => !connected.has(h.id))) {
-    items.push({
-      key: host.id,
-      to: path("hosts", { sel: `host:${host.id}` }),
-      mark: <span className="block size-3 border border-ivory/60" aria-hidden="true" />,
-      title: hostName(host),
-      reason: "has no recorded tunnel in or out",
-    });
-  }
+  const { operation } = useWorkspace();
+  const attention = useAttention(operation.id);
+  const [all, setAll] = useState(false);
+  const items = attention.data ?? [];
   return (
     <section aria-labelledby="attention-heading">
       <h2 id="attention-heading" className="heading mb-1">
         Needs attention
       </h2>
-      {items.length === 0 && <p className="muted py-3">Every tunnel is up and every host has a tunnel.</p>}
+      {attention.error && <ErrorNote error={attention.error} />}
+      {attention.isPending && <Loading what="open problems" />}
+      {attention.data?.length === 0 && (
+        <p className="muted py-3 leading-relaxed">
+          Nothing. No tunnel is lost, no tool is silent, and no record you rely on is disputed or out of date.
+        </p>
+      )}
       <ul>
-        {items.slice(0, 12).map((item) => (
-          <li key={item.key} className="border-b border-blood/50">
-            <Link to={item.to} className="group flex items-start gap-3 py-3">
-              <span className="mt-1">{item.mark}</span>
-              <span className="min-w-0">
-                <span className="block group-hover:text-gold">{item.title}</span>
-                <span className="muted">{item.reason}</span>
-              </span>
-            </Link>
-          </li>
+        {items.slice(0, all ? undefined : SHOWN).map((item) => (
+          <AttentionRow key={item.key} item={item} />
         ))}
       </ul>
-      {items.length > 12 && <p className="muted pt-3">And {items.length - 12} more.</p>}
+      {!all && items.length > SHOWN && (
+        <button type="button" className="btn mt-3" onClick={() => setAll(true)}>
+          Show {items.length - SHOWN} more
+        </button>
+      )}
     </section>
   );
 }
@@ -311,7 +280,7 @@ export default function OverviewPage() {
   const path = useWorkspacePath();
   if (hosts.length === 0) {
     return (
-      <div className="p-6 lg:p-10">
+      <div className="max-w-6xl space-y-4 p-6 lg:p-10">
         <Empty title="This operation has no hosts yet">
           <p>
             Record the machine you operate from, then the hosts you have reached and the tunnels between them.
@@ -326,6 +295,7 @@ export default function OverviewPage() {
             </Link>
           </div>
         </Empty>
+        <Engagement />
       </div>
     );
   }
@@ -340,6 +310,7 @@ export default function OverviewPage() {
       </div>
       <Attention />
       <Vantage />
+      <Engagement />
       <Sources />
       <RecentEvents />
     </div>

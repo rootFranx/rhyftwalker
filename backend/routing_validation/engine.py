@@ -58,10 +58,11 @@ class AskedEngine:
             facts.entries.append(
                 EntryFact(
                     e.id, e.host, e.destination, range_of(e.destination), address_of(e.gateway) if e.gateway else None,
-                    e.interface, e.metric, e.network, e.tunnel, _trust(LONG_AGO if e.old else JUST_NOW),
+                    e.interface, e.metric, e.network, e.tunnel, _trust(LONG_AGO if e.old else JUST_NOW), e.protocol,
                 )
             )  # fmt: skip
         facts.__post_init__()  # Indexes what was filled in since.
+        self.facts = facts
         self._engine = Engine(facts, NOW)
 
     def trace(self, source: str, destination: str, **options: Any) -> list[Interpretation]:

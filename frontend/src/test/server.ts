@@ -1,6 +1,7 @@
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
-import { createLab, integration, scope } from "./lab";
+import type { Alert } from "../api/types";
+import { createLab, integration, route, scope } from "./lab";
 
 export const API = "http://127.0.0.1:18080/api/v1";
 export let lab = createLab();
@@ -10,7 +11,32 @@ export let writes: { method: string; path: string; body: unknown }[] = [];
 /** Every question about a route, in order. */
 export let traces: string[] = [];
 
+/** Every search of the event log, in order. */
+export let searches: URLSearchParams[] = [];
+
+const encoder = new TextEncoder();
+/** The live connections of the page, as the server sees them. */
+export const live = {
+  /** Where each one asked to continue. */
+  asked: [] as (string | null)[],
+  open: new Set<ReadableStreamDefaultController<Uint8Array>>(),
+  cursor: 2,
+  send(kind: string, data: unknown, id?: number) {
+    const message = `${id === undefined ? "" : `id: ${id}\n`}event: ${kind}\ndata: ${JSON.stringify(data)}\n\n`;
+    this.open.forEach((stream) => stream.enqueue(encoder.encode(message)));
+  },
+  /** Ends every connection without a word. */
+  drop() {
+    this.open.forEach((stream) => stream.close());
+    this.open.clear();
+  },
+};
+
 export function resetLab() {
+  searches = [];
+  live.asked = [];
+  live.open.clear();
+  live.cursor = 2;
   traces = [];
   lab = createLab();
   writes = [];
@@ -21,6 +47,14 @@ async function record(request: Request) {
   writes.push({ method: request.method, path: new URL(request.url).pathname.replace("/api/v1", ""), body });
   return body as Record<string, unknown>;
 }
+
+const found = (wanted: URLSearchParams) =>
+  lab.events.filter(
+    (item) =>
+      (!wanted.get("not_applied") || item.payload.applied === false) &&
+      (wanted.getAll("event_type").length === 0 || wanted.getAll("event_type").includes(item.event_type)) &&
+      JSON.stringify(item.payload).includes(wanted.get("q") ?? ""),
+  );
 
 export const server = setupServer(
   http.get(`${API}/operations`, () => HttpResponse.json([lab.operation])),
@@ -38,7 +72,56 @@ export const server = setupServer(
     const id = new URL(request.url).searchParams.get("entity_id");
     return HttpResponse.json(lab.observations.filter((item) => !id || item.entity_id === id));
   }),
-  http.get(`${API}/events`, () => HttpResponse.json(lab.events)),
+  http.get(`${API}/events/stream`, ({ request }) => {
+    live.asked.push(new URL(request.url).searchParams.get("after"));
+    let own: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({
+      start(stream) {
+        own = stream;
+        live.open.add(stream);
+        stream.enqueue(encoder.encode(`id: ${live.cursor}\nevent: ready\ndata: {"cursor": ${live.cursor}, "reset": false}\n\n`));
+      },
+      cancel: () => void live.open.delete(own),
+    });
+    return new HttpResponse(body, { headers: { "Content-Type": "text/event-stream" } });
+  }),
+  http.get(`${API}/events/count`, ({ request }) => HttpResponse.json({ total: found(new URL(request.url).searchParams).length })),
+  http.get(`${API}/events`, ({ request }) => {
+    const wanted = new URL(request.url).searchParams;
+    searches.push(wanted);
+    return HttpResponse.json(found(wanted));
+  }),
+  http.get(`${API}/alerts`, () => HttpResponse.json(lab.alerts)),
+  http.get(`${API}/alerts/counts`, () => {
+    const active = lab.alerts.filter((item) => item.status === "active");
+    const unacknowledged = active.filter((item) => !item.acknowledged_at).length;
+    return HttpResponse.json(active.length ? [{ operation_id: "op-1", active: active.length, unacknowledged }] : []);
+  }),
+  http.post(`${API}/alerts/acknowledge`, async ({ request }) => {
+    const { alerts } = (await record(request)) as unknown as { alerts: { id: string }[] };
+    const seen = (item: Alert): Alert =>
+      alerts.some(({ id }) => id === item.id) ? { ...item, acknowledged_at: item.raised_at, acknowledged_by: "browser" } : item;
+    lab.alerts = lab.alerts.map(seen);
+    lab.attention = lab.attention.map((item) => ({ ...item, alert: item.alert && seen(item.alert) }));
+    return HttpResponse.json([]);
+  }),
+  http.get(`${API}/attention`, () => HttpResponse.json(lab.attention)),
+  http.get(`${API}/operations/:id/scope`, () => HttpResponse.json(lab.scopeReport)),
+  http.get(`${API}/operations/:id/scope/check`, ({ request }) => {
+    const cidr = new URL(request.url).searchParams.get("cidr")!;
+    const outside = lab.operation.included_ranges.length > 0 && !lab.operation.included_ranges.includes(cidr);
+    return HttpResponse.json({
+      standing: outside ? "outside" : "unstated", window: "unset", allowed: !outside,
+      detail: outside ? `${cidr} is outside the ranges included in this engagement.` : null, addresses: outside ? 0 : 254,
+    });
+  }),
+  http.post(`${API}/routing-entries`, async ({ request }) => {
+    const created = { ...route("r-new", "operator", null, ""), ...(await record(request)) };
+    lab.routes.push(created);
+    return HttpResponse.json(created, { status: 201 });
+  }),
+  http.patch(`${API}/routing-entries/:id`, async ({ request }) => HttpResponse.json(Object.assign(lab.routes[0]!, await record(request)))),
+  http.patch(`${API}/tunnels/:id`, async ({ request }) => HttpResponse.json(Object.assign(lab.tunnels[0]!, await record(request)))),
   http.get(`${API}/dependencies/:id/impact`, ({ params }) =>
     HttpResponse.json({ tunnel_id: params.id, impacted_tunnel_ids: params.id === "t1" ? ["t3"] : [] }),
   ),

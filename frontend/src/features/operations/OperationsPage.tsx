@@ -1,15 +1,16 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { request } from "../../api/client";
-import { useCreateOperation, useDeletedOperations, useOperations, useUpdateOperation } from "../../api/queries";
+import { useAlertCounts, useCreateOperation, useDeletedOperations, useOperations, useUpdateOperation } from "../../api/queries";
 import { setSession } from "../../api/session";
-import type { DeletedOperation, Operation } from "../../api/types";
+import type { AlertCount, DeletedOperation, Operation } from "../../api/types";
 import { ErrorNote, Loading, Time } from "../../components/common";
 import { Field } from "../../components/form";
+import { EngagementFields, engagementOf } from "../engagement/EngagementForm";
 import { DeleteOperation, counted } from "./DeleteOperation";
 import { DeletedHistory } from "./DeletedHistory";
 
-function OperationRow({ operation }: { operation: Operation }) {
+function OperationRow({ operation, alerts }: { operation: Operation; alerts?: AlertCount }) {
   const update = useUpdateOperation(operation.id);
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -34,8 +35,16 @@ function OperationRow({ operation }: { operation: Operation }) {
         </form>
       ) : (
         <Link to={`/operations/${operation.id}/overview`} className="group flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-          <span className="min-w-0 break-words text-lg group-hover:text-gold">{operation.name}</span>
+          <span className="min-w-0 break-words text-lg group-hover:text-gold">
+            {operation.name}
+            {operation.client && <span className="muted ml-3 text-sm">{operation.client}</span>}
+          </span>
           <span className="muted flex gap-4 text-xs">
+            {alerts && (
+              <span className="text-gold">
+                {alerts.active} {alerts.active === 1 ? "alert" : "alerts"}
+              </span>
+            )}
             <Time value={operation.created_at} />
           </span>
         </Link>
@@ -104,12 +113,13 @@ export function OperationsPage() {
   const operations = useOperations();
   const deleted = useDeletedOperations();
   const create = useCreateOperation();
+  const alerts = useAlertCounts();
   const navigate = useNavigate();
   const [name, setName] = useState("");
 
-  const submit = (event: FormEvent) => {
+  const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    create.mutate(name, { onSuccess: (operation) => void navigate(`/operations/${operation.id}/overview`) });
+    create.mutate({ name, ...engagementOf(new FormData(event.currentTarget)) }, { onSuccess: (operation) => void navigate(`/operations/${operation.id}/overview`) });
   };
   // Forgotten here even if the server cannot be told.
   const signOut = () => void request("/session", { method: "DELETE" }).catch(() => undefined).finally(() => setSession(null));
@@ -145,7 +155,7 @@ export function OperationsPage() {
           )}
           <ul>
             {active.map((operation) => (
-              <OperationRow key={operation.id} operation={operation} />
+              <OperationRow key={operation.id} operation={operation} alerts={alerts.data?.find((item) => item.operation_id === operation.id)} />
             ))}
           </ul>
         </List>
@@ -178,6 +188,12 @@ export function OperationsPage() {
               <input {...field} className="field" value={name} onChange={(e) => setName(e.target.value)} required maxLength={255} />
             )}
           </Field>
+          <details className="group">
+            <summary className="cursor-pointer hover:text-gold">Engagement details</summary>
+            <div className="mt-4 space-y-5">
+              <EngagementFields />
+            </div>
+          </details>
           {create.error && <ErrorNote error={create.error} />}
           <button type="submit" className="btn btn-primary" disabled={create.isPending}>
             Create operation

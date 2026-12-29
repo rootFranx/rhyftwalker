@@ -199,7 +199,7 @@ export default function DependenciesPage() {
             </Link>
           </>
         )}
-        <button type="button" className="btn" onClick={() => open({ form: "dependency", dependentId: selected?.id })}>
+        <button type="button" className="btn" onClick={() => open({ form: "dependency", values: { dependent_tunnel_id: selected?.id } })}>
           Record a dependency
         </button>
         {graph.unlinkedTunnelIds.length > 0 && (

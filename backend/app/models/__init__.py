@@ -4,6 +4,7 @@ Imports every model module so Base.metadata is fully populated wherever
 `from app.models import Base` is used (critically, in alembic/env.py).
 """
 from app.models.access import AccessGrant, GrantKind
+from app.models.alert import Alert, AlertKind, AlertStatus
 from app.models.base import Base
 from app.models.dependency import Dependency, DependencyType
 from app.models.discovery import DiscoveryJob, DiscoveryScope, JobKind, JobStatus
@@ -19,6 +20,9 @@ from app.models.tunnel import Tunnel, TunnelState, TunnelTechnology, TunnelType
 
 __all__ = [
     "AccessGrant",
+    "Alert",
+    "AlertKind",
+    "AlertStatus",
     "Base",
     "GrantKind",
     "Operation",

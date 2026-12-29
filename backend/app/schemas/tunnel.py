@@ -40,6 +40,10 @@ class TunnelUpdate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    # The defaults only stand for "not sent". Neither can be cleared.
+    tunnel_type: TunnelType = TunnelType.OTHER
+    technology: TunnelTechnology = TunnelTechnology.MANUAL
+    source_host_id: uuid.UUID = uuid.UUID(int=0)
     target_host_id: Optional[uuid.UUID] = None
     listener_port: Optional[int] = Field(default=None, ge=1, le=65535)
     listener_protocol: Optional[str] = Field(default=None, max_length=16)

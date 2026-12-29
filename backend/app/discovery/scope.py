@@ -8,6 +8,9 @@ IpNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 
 #: The largest range one scope may cover: a /20 of IPv4.
 MAX_ADDRESSES = 4096
+#: IPv4 addresses written as IPv6. A connection to one goes to the IPv4 address,
+#: past every rule that names it.
+MAPPED = ipaddress.IPv6Network("::ffff:0:0/96")
 
 
 _NEVER = tuple(
@@ -27,6 +30,8 @@ class ScopeError(ValueError):
 class ScopeRules:
     network: IpNetwork
     exclusions: tuple[IpNetwork, ...] = ()
+    #: What the engagement includes of it. None if that was never recorded.
+    within: tuple[IpNetwork, ...] | None = None
 
     @classmethod
     def parse(cls, cidr: str, exclusions: list[str]) -> "ScopeRules":
@@ -42,13 +47,17 @@ class ScopeRules:
             )
         if any(network.version == item.version and network.overlaps(item) for item in _NEVER):
             raise ScopeError(f"{network} overlaps a loopback, link-local or multicast range")
+        if network.version == 6 and network.overlaps(MAPPED):
+            raise ScopeError(f"{network} is IPv4 written as IPv6. Enter the IPv4 range.")
         for item in excluded:
             if item.version != network.version or not item.overlaps(network):
                 raise ScopeError(f"The exclusion {item} is outside {network}")
         return cls(network, excluded)
 
     def allows(self, address: IpAddress) -> bool:
-        return address in self.network and not any(address in item for item in self.exclusions)
+        if address not in self.network or any(address in item for item in self.exclusions):
+            return False
+        return self.within is None or any(address in item for item in self.within)
 
     def addresses(self) -> Iterator[IpAddress]:
         return (address for address in self.network.hosts() if self.allows(address))

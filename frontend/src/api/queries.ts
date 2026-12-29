@@ -5,8 +5,12 @@ import {
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
-import { request } from "./client";
+import { usePollInterval } from "../state/live";
+import { request, type ParamValue } from "./client";
 import type {
+  Alert,
+  AlertCount,
+  AttentionItem,
   DeletedOperation,
   Dependency,
   DependencyImpact,
@@ -22,11 +26,11 @@ import type {
   RecordType,
   RemovalPreview,
   RoutingEntry,
+  ScopeCheck,
+  ScopeReport,
   Tunnel,
 } from "./types";
 
-/** No push channel exists yet, so recorded state is re-read on an interval. */
-const POLL_MS = 15_000;
 /** While a scan runs, its progress is what the operator is watching. */
 const JOB_POLL_MS = 1_500;
 export const EVENT_PAGE_SIZE = 100;
@@ -38,13 +42,14 @@ export function useOperations() {
   });
 }
 
-/** Everything under ["op", id] is invalidated together after any write. */
+/** Everything under ["op", id] is read again together, after any write and whenever the backend reports a change. */
 function useOperationList<T>(operationId: string, resource: string) {
+  const refetchInterval = usePollInterval();
   return useQuery({
     queryKey: ["op", operationId, resource],
     queryFn: ({ signal }) =>
       request<T[]>(`/${resource}`, { params: { operation_id: operationId }, signal }),
-    refetchInterval: POLL_MS,
+    refetchInterval,
   });
 }
 
@@ -63,6 +68,7 @@ export const useObservations = (op: string) => useOperationList<Observation>(op,
 
 /** What has been said about one record, by whom. */
 export function useObservationsOf(operationId: string, recordId: string) {
+  const refetchInterval = usePollInterval();
   return useQuery({
     queryKey: ["op", operationId, "observations", recordId],
     queryFn: ({ signal }) =>
@@ -70,7 +76,7 @@ export function useObservationsOf(operationId: string, recordId: string) {
         params: { operation_id: operationId, entity_id: recordId },
         signal,
       }),
-    refetchInterval: POLL_MS,
+    refetchInterval,
   });
 }
 
@@ -78,6 +84,7 @@ export const isActive = (job: DiscoveryJob) => job.status === "queued" || job.st
 
 /** Reads faster while a job runs, and re-reads everything once it ends. */
 export function useJobs(operationId: string) {
+  const otherwise = usePollInterval();
   const client = useQueryClient();
   const queryKey = ["op", operationId, "discovery/jobs"];
   return useQuery({
@@ -92,7 +99,7 @@ export function useJobs(operationId: string) {
       if (ended) invalidateRecords(client, operationId);
       return jobs;
     },
-    refetchInterval: (query) => (query.state.data?.some(isActive) ? JOB_POLL_MS : POLL_MS),
+    refetchInterval: (query) => (query.state.data?.some(isActive) ? JOB_POLL_MS : otherwise),
   });
 }
 
@@ -110,35 +117,80 @@ export function useIntegrationFiles() {
   });
 }
 
-export function useEvents(operationId: string) {
+/** What to look for in the whole log. All of it has to hold. */
+export type EventFilter = Record<string, ParamValue>;
+
+export function useEvents(operationId: string, filter: EventFilter = {}) {
+  const refetchInterval = usePollInterval();
   return useInfiniteQuery({
-    queryKey: ["op", operationId, "events"],
+    queryKey: ["op", operationId, "events", filter],
     queryFn: ({ pageParam, signal }) =>
       request<OperationEvent[]>("/events", {
-        params: { operation_id: operationId, limit: EVENT_PAGE_SIZE, before_id: pageParam },
+        params: { ...filter, operation_id: operationId, limit: EVENT_PAGE_SIZE, before_id: pageParam },
         signal,
       }),
     initialPageParam: undefined as number | undefined,
     getNextPageParam: (last) => (last.length < EVENT_PAGE_SIZE ? undefined : last.at(-1)?.id),
-    refetchInterval: POLL_MS,
+    refetchInterval,
+  });
+}
+
+export function useEventCount(operationId: string, filter: EventFilter) {
+  return useQuery({
+    queryKey: ["op", operationId, "event-count", filter],
+    queryFn: ({ signal }) =>
+      request<{ total: number }>("/events/count", { params: { ...filter, operation_id: operationId }, signal }),
+  });
+}
+
+/** Active ones, then the latest that ended. */
+export const useAlerts = (op: string) => useOperationList<Alert>(op, "alerts");
+/** What to deal with first, why, and how. */
+export const useAttention = (op: string) => useOperationList<AttentionItem>(op, "attention");
+
+export function useAlertCounts() {
+  return useQuery({
+    queryKey: ["operations", "alerts"],
+    queryFn: ({ signal }) => request<AlertCount[]>("/alerts/counts", { signal }),
+    refetchInterval: 10_000,
+  });
+}
+
+/** Which records are not inside the engagement. */
+export function useScopeReport(operationId: string) {
+  return useQuery({
+    queryKey: ["op", operationId, "scope"],
+    queryFn: ({ signal }) => request<ScopeReport>(`/operations/${operationId}/scope`, { signal }),
+  });
+}
+
+/** What the server would say to scanning a range. Asked again on every change. */
+export function useScopeCheck(operationId: string, cidr: string, exclusions: string[]) {
+  return useQuery({
+    queryKey: ["op", operationId, "scope-check", cidr, exclusions],
+    enabled: cidr !== "",
+    retry: false,
+    queryFn: ({ signal }) =>
+      request<ScopeCheck>(`/operations/${operationId}/scope/check`, { params: { cidr, exclusion: exclusions }, signal }),
   });
 }
 
 export function useImpact(operationId: string, tunnelId: string | null) {
+  const refetchInterval = usePollInterval();
   return useQuery({
     queryKey: ["op", operationId, "impact", tunnelId],
     enabled: tunnelId !== null,
     queryFn: ({ signal }) =>
       request<DependencyImpact>(`/dependencies/${tunnelId}/impact`, { signal }),
-    refetchInterval: POLL_MS,
+    refetchInterval,
   });
 }
 
 export function useCreateOperation() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (name: string) =>
-      request<Operation>("/operations", { method: "POST", body: { name } }),
+    mutationFn: (body: { name: string } & Partial<Operation>) =>
+      request<Operation>("/operations", { method: "POST", body }),
     onSuccess: (operation) => {
       client.setQueryData<Operation[]>(["operations"], (old) => [...(old ?? []), operation]);
       return client.invalidateQueries({ queryKey: ["operations"] });
@@ -179,9 +231,10 @@ export function useDeleteOperation(id: string) {
   return useMutation({
     mutationFn: (body: { confirm_name: string; erase_history: boolean }) =>
       request<null>(`/operations/${id}/delete`, { method: "POST", body }),
-    onSuccess: () => {
+    onSuccess: async () => {
+      // Its row goes first. What is still shown would otherwise be asked for again, and is gone.
+      await client.invalidateQueries({ queryKey: ["operations"] });
       client.removeQueries({ queryKey: ["op", id] });
-      return client.invalidateQueries({ queryKey: ["operations"] });
     },
   });
 }
@@ -202,12 +255,16 @@ export interface WriteRequest {
   body?: unknown;
 }
 
-/** Any write can change derived intelligence, so the whole operation is re-read. */
+/** Any write can change derived intelligence, so the whole operation is re-read, and its name and dates. */
 export function useWrite(operationId: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ method, path, body }: WriteRequest) => request<unknown>(path, { method, body }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["op", operationId] }),
+    onSuccess: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: ["op", operationId] }),
+        client.invalidateQueries({ queryKey: ["operations"] }),
+      ]),
   });
 }
 

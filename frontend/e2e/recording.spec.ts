@@ -18,7 +18,7 @@ test("an operation can be built from nothing in the interface", async ({ page, e
   for (const [name, role] of [["kali", "operator"], ["jump", "pivot"], ["vault", "target"]]) {
     await record("Host", async () => {
       await dialog.getByLabel("Hostname").fill(name);
-      await dialog.getByLabel("Role").selectOption(role);
+      await dialog.getByLabel("Role", { exact: true }).selectOption(role);
     });
   }
   await record("Network", async () => {

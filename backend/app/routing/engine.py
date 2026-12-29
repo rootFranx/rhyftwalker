@@ -8,6 +8,7 @@ from typing import Literal, Optional
 
 from sqlalchemy.orm import Session
 
+from app.routing import actions as act
 from app.routing.explain import Explainer, port_name, reason_of
 from app.routing.explore import DOUBTFUL, STEP, START, Explored, Explorer, Move, Node, arrived, at, lands_on, on_network
 from app.routing.facts import Address, Area, Facts, Forward, InterfaceFact, address_of, facts_for, range_of
@@ -343,6 +344,7 @@ class Engine:
                 RouteReason(
                     code="source_isolated", message=f"No network, route or tunnel is recorded for {name}, so nothing leads out of it.",
                     remedy=f"Record an interface of {name}, or a tunnel that starts there.", refs=[RouteRef(type="host", id=id_)],
+                    actions=[act.interface(name, host=id_), act.tunnel(f"Record a tunnel from {name}", source=id_)],
                 )
             )  # fmt: skip
         elif kind == "network" and not self.facts.members_of.get(id_):
@@ -350,6 +352,7 @@ class Engine:
                 RouteReason(
                     code="source_isolated", message=f"No host is recorded on {name}, so nothing shows what it can reach.",
                     remedy="Record the interfaces of hosts on it.", refs=[RouteRef(type="network", id=id_)],
+                    actions=[act.interface(None, network=id_)],
                 )
             )  # fmt: skip
         if not areas:
@@ -363,6 +366,8 @@ class Engine:
                     else f"No network or tunnel is recorded for {who}, so where it is is not known.",
                     remedy=f"Record which network {who} is attached to.",
                     refs=[RouteRef(type="host", id=meaning.host)] if meaning.host else [],
+                    actions=[act.edit_interface(i, f"Place {i.address.text} on its network") for i in (loose or [])[:3]]
+                    or [act.interface(who, host=meaning.host)],
                 )
             )
         for area in areas:
@@ -377,6 +382,7 @@ class Engine:
                     RouteReason(
                         code="no_way_into_network", message=f"No other recorded host is attached to {network.name}, and no route leads there.",
                         remedy="Record the interface of a pivot on that network.", refs=refs,
+                        actions=[act.interface(None, network=network.id)],
                     )
                 )  # fmt: skip
                 continue
@@ -388,6 +394,11 @@ class Engine:
                     message=f"{names}{more} {'is' if len(others) == 1 else 'are'} attached to {network.name}, but no recorded tunnel or route leads from {name} through {'it' if len(others) == 1 else 'any of them'}.",
                     remedy="Record the tunnel or route that leads through one of them.",
                     refs=refs + [RouteRef(type="host", id=h) for h in others[:3]],
+                    actions=[
+                        act.tunnel(f"Record a tunnel to {self.facts.hosts[h].name}", source=id_ if kind == "host" else None, target=h)
+                        for h in others[:3]
+                    ]
+                    + ([act.route("Record a route", id_, network.cidr, network=network.id)] if kind == "host" else []),
                 )
             )
         return found

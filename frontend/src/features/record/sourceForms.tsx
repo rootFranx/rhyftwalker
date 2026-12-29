@@ -5,7 +5,9 @@ import { Loading } from "../../components/common";
 import { Field, useHostOptions } from "../../components/form";
 import { possibleDuplicates, sameRange } from "../../graph/duplicates";
 import { hostName, networkName, shortId } from "../../graph/names";
+import type { FormValues } from "../../state/recorder";
 import { useWorkspace } from "../../state/workspace";
+import { ScanAllowed } from "../engagement/scope";
 import { RecordForm, text } from "./RecordForm";
 
 interface FormProps {
@@ -55,7 +57,7 @@ export function HostMergeForm({ id, onSaved }: FormProps & { id: string }) {
   );
 }
 
-export function NetworkMergeForm({ id, onSaved }: FormProps & { id: string }) {
+export function NetworkMergeForm({ id, values = {}, onSaved }: FormProps & { id: string; values?: FormValues }) {
   const { networks, networkById } = useWorkspace();
   const network = networkById.get(id);
   if (!network) return <p>This network is no longer recorded.</p>;
@@ -71,7 +73,7 @@ export function NetworkMergeForm({ id, onSaved }: FormProps & { id: string }) {
       </p>
       <Field label="The same network as">
         {(field) => (
-          <select {...field} name="duplicate_id" className="field" required defaultValue="">
+          <select {...field} name="duplicate_id" className="field" required defaultValue={values.duplicate_id ?? ""}>
             <option value="">Choose a network</option>
             {sameRange(network, networks).map((item) => (
               <option key={item.id} value={item.id}>
@@ -85,20 +87,22 @@ export function NetworkMergeForm({ id, onSaved }: FormProps & { id: string }) {
   );
 }
 
-function Exclusions({ value = [] }: { value?: string[] }) {
+function Exclusions({ value = [], onChange }: { value?: string[]; onChange?: (exclusions: string[]) => void }) {
   return (
     <Field label="Never contact" hint="Addresses or ranges inside it to leave alone, one per line.">
       {(field) => (
-        <textarea {...field} name="exclusions" rows={3} className="field font-mono" defaultValue={value.join("\n")} placeholder="10.10.20.1" />
+        <textarea {...field} name="exclusions" rows={3} className="field font-mono" defaultValue={value.join("\n")} placeholder="10.10.20.1" onBlur={(e) => onChange?.(e.target.value.split(/[\s,]+/).filter(Boolean))} />
       )}
     </Field>
   );
 }
 
-export function ScopeForm({ networkId, onSaved }: FormProps & { networkId?: string }) {
+export function ScopeForm({ values = {}, onSaved }: FormProps & { values?: FormValues }) {
   const { operation, networks, networkById } = useWorkspace();
-  const [network, setNetwork] = useState(networkId ?? "");
+  const [network, setNetwork] = useState(String(values.network_id ?? ""));
   const chosen = networkById.get(network);
+  const [cidr, setCidr] = useState(chosen?.cidr ?? "");
+  const [exclusions, setExclusions] = useState<string[]>([]);
   return (
     <RecordForm
       submitLabel="Authorise range"
@@ -118,7 +122,12 @@ export function ScopeForm({ networkId, onSaved }: FormProps & { networkId?: stri
     >
       <Field label="Network" hint="Hosts found are recorded on this network. Where a range exists behind several pivots, this says which one you mean.">
         {(field) => (
-          <select {...field} className="field" value={network} onChange={(e) => setNetwork(e.target.value)}>
+          <select {...field} className="field" value={network}
+            onChange={(e) => {
+              setNetwork(e.target.value);
+              setCidr(networkById.get(e.target.value)?.cidr ?? "");
+            }}
+          >
             <option value="">A new network</option>
             {networks.map((item) => (
               <option key={item.id} value={item.id}>
@@ -130,7 +139,7 @@ export function ScopeForm({ networkId, onSaved }: FormProps & { networkId?: stri
       </Field>
       <Field label="Range" hint="At most 4,096 addresses, a /20.">
         {(field) => (
-          <input {...field} key={network} name="cidr" className="field font-mono" placeholder="10.10.20.0/24" defaultValue={chosen?.cidr} required />
+          <input {...field} key={network} name="cidr" className="field font-mono" placeholder="10.10.20.0/24" defaultValue={chosen?.cidr} onBlur={(e) => setCidr(e.target.value.trim())} required />
         )}
       </Field>
       {!chosen && (
@@ -138,7 +147,8 @@ export function ScopeForm({ networkId, onSaved }: FormProps & { networkId?: stri
           {(field) => <input {...field} name="label" className="field" maxLength={255} placeholder="behind pivot-02" />}
         </Field>
       )}
-      <Exclusions />
+      <Exclusions onChange={setExclusions} />
+      <ScanAllowed cidr={cidr} exclusions={exclusions} />
       <label className="flex items-start gap-2.5">
         <input type="checkbox" name="authorised" required className="mt-0.5 size-4 shrink-0 accent-ember" />
         I am authorised to connect to every address in this range for this assessment.

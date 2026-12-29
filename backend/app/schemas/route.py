@@ -5,6 +5,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 from app.routing.policy import Basis, Freshness
+from app.schemas.action import Action
 
 
 class RouteAnalyzeRequest(BaseModel):
@@ -100,6 +101,8 @@ class RouteReason(BaseModel):
     #: What would settle or fix it, when there is something to do.
     remedy: Optional[str] = None
     refs: list[RouteRef] = []
+    #: The ways to carry out the remedy. There is always one when there is a remedy.
+    actions: list[Action] = []
 
 
 class RouteStep(BaseModel):
@@ -122,6 +125,8 @@ class RouteStep(BaseModel):
     assumptions: list[str]
     #: Why this step may not hold at the moment.
     doubts: list[str]
+    #: What would settle those.
+    actions: list[Action] = []
     #: Set on a step that cannot be made. Only in routes that are unavailable.
     blocked: Optional[RouteReason] = None
 

@@ -16,7 +16,7 @@ export class ApiError extends Error {
   }
 }
 
-type ParamValue = string | number | string[] | undefined;
+export type ParamValue = string | number | string[] | undefined;
 
 /** FastAPI returns `detail` as a string, or as a list of field errors for a 422. */
 function describeError(body: unknown, status: number): string {
@@ -81,6 +81,10 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   const response = await send(path, options);
   return (await response.json().catch(() => null)) as T;
 }
+
+/** An answer that keeps coming, to be read as it does. */
+export const openStream = (path: string, params: Record<string, ParamValue>, signal: AbortSignal) =>
+  send(path, { params, signal });
 
 /** Saves an answer as a file. A plain link could not carry the session. */
 export async function download(path: string, name: string): Promise<void> {

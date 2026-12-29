@@ -162,7 +162,7 @@ export default function TunnelsPage() {
                                 <button type="button" className="btn" onClick={() => open({ form: "tunnel-edit", id: tunnel.id })}>
                                   Edit
                                 </button>
-                                <button type="button" className="btn" onClick={() => open({ form: "dependency", dependentId: tunnel.id })}>
+                                <button type="button" className="btn" onClick={() => open({ form: "dependency", values: { dependent_tunnel_id: tunnel.id } })}>
                                   Add dependency
                                 </button>
                                 <RemoveButton type="tunnel" id={tunnel.id} record={tunnel} />

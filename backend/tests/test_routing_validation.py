@@ -98,7 +98,7 @@ def test_the_engine_agrees_with_the_simulator(seed: int) -> None:
 def test_a_seed_always_gives_the_same_networks() -> None:
     texts = "".join(generate(1, number)[0].to_json() for number in range(20))
     # Changing the generator changes this. Then say so, since the seeds in old reports mean something else.
-    assert hashlib.sha256(texts.encode()).hexdigest()[:16] == "fc2268979d699961"
+    assert hashlib.sha256(texts.encode()).hexdigest()[:16] == "fb81ea6996fca087"
     assert generate(1, 0)[0] != generate(2, 0)[0]
 
 
@@ -237,6 +237,17 @@ def _equal_entries_for_a_part_unsaid(patch: pytest.MonkeyPatch) -> None:
     patch.setattr(explore.Explorer, "_routed", faulty)
 
 
+def _routes_carry_anything(patch: pytest.MonkeyPatch) -> None:
+    follow = explore.Explorer._follow
+
+    def faulty(self: Any, node: Any, host: str, row: Any, area: Any, tag: Any) -> Any:
+        if row.entry is not None and row.entry.protocol is not None:
+            row = replace(row, entry=replace(row.entry, protocol=None))
+        yield from follow(self, node, host, row, area, tag)
+
+    patch.setattr(explore.Explorer, "_follow", faulty)
+
+
 #: What the old engine did, put back into the present one, and a network of the
 #: first seed that comes shortly before the first to show it, to save time.
 FAULTS: dict[str, tuple[Callable[[pytest.MonkeyPatch], None], int]] = {
@@ -248,6 +259,7 @@ FAULTS: dict[str, tuple[Callable[[pytest.MonkeyPatch], None], int]] = {
     "8: doubt does not come last": (_doubt_costs_little, 0),
     "an old address of a pivot counts as current": (_own_addresses_never_old, 450),
     "equal entries for a part are not said": (_equal_entries_for_a_part_unsaid, 1440),
+    "a route carries what it does not let through": (_routes_carry_anything, 0),
 }
 
 

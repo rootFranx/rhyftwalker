@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import type { Basis, ExplainedRoute, Freshness, Outcome, RouteReason, RouteStep } from "../../api/types";
+import { Actions } from "../../components/actions";
 import { StateGlyph, Time } from "../../components/common";
 import { tunnelKind } from "../../graph/names";
 import { STATE_COLOR } from "../../render/palette";
@@ -64,6 +65,7 @@ export function Reasons({ reasons }: { reasons: RouteReason[] }) {
         <li key={reason.message} className="border-l-2 border-crimson pl-3 leading-relaxed">
           {reason.message}
           {reason.remedy && <span className="muted block">{reason.remedy}</span>}
+          <Actions actions={reason.actions} />
         </li>
       ))}
     </ul>
@@ -138,6 +140,7 @@ export function Steps({ route }: { route: ExplainedRoute }) {
             <p className="break-words leading-relaxed">{step.summary}</p>
             {step.blocked && <Reasons reasons={[step.blocked]} />}
             <Notes title="Doubt:" items={step.doubts} />
+            <Actions actions={step.actions} />
             <Notes title="Limit:" items={step.restrictions} />
             <Notes title="Assumption:" items={step.assumptions} />
             <ul className="space-y-0.5 text-xs">

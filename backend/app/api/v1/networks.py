@@ -4,20 +4,19 @@ Two networks with the same or overlapping CIDR are always separate records:
 the same private range routinely exists behind different pivots, so nothing
 here de-duplicates or merges by address.
 """
-import ipaddress
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from app.api.v1.validation import apply_changes, require_in_operation, require_operation, visible
+from app.api.v1.interfaces import add_interface, require_matching_network
+from app.api.v1.validation import apply_changes, require_operation, visible
 from app.core.db import get_db
 from app.events.bus import record_event
 from app.ingest.reconcile import snapshot_of
 from app.ingest.review import confirm_present_fields
 from app.models.event import EventSource
 from app.models.host import Host
-from app.models.network import Network
 from app.repositories.network import NetworkInterfaceRepository, NetworkRepository
 from app.schemas.network import (
     NetworkCreate,
@@ -88,14 +87,6 @@ def update_network(
     return NetworkRead.model_validate(network)
 
 
-def _require_matching_network(
-    db: Session, network_id: uuid.UUID, operation_id: uuid.UUID, ip_address: str
-) -> None:
-    network = require_in_operation(db, Network, network_id, operation_id, "Network")
-    if ipaddress.ip_address(ip_address) not in ipaddress.ip_network(network.cidr, strict=False):
-        raise HTTPException(status_code=422, detail=f"{ip_address} is not inside {network.cidr}")
-
-
 @router.post("/network-interfaces", response_model=NetworkInterfaceRead, status_code=201)
 def create_network_interface(
     payload: NetworkInterfaceCreate, db: Session = Depends(get_db, scope="function")
@@ -103,24 +94,7 @@ def create_network_interface(
     host = db.get(Host, payload.host_id)
     if host is None:
         raise HTTPException(status_code=404, detail="Host not found")
-    if payload.network_id is not None:
-        _require_matching_network(db, payload.network_id, host.operation_id, payload.ip_address)
-    interface = NetworkInterfaceRepository(db).create(**payload.model_dump())
-    confirm_present_fields(interface)
-    record_event(
-        db,
-        operation_id=host.operation_id,
-        event_type="interface_added",
-        source=EventSource.USER,
-        about=interface,
-        payload={
-            "interface_id": str(interface.id),
-            "host_id": str(host.id),
-            "network_id": str(interface.network_id) if interface.network_id else None,
-            "ip_address": interface.ip_address,
-            "record": snapshot_of(interface),
-        },
-    )
+    interface = add_interface(db, host, payload)
     return NetworkInterfaceRead.model_validate(interface)
 
 
@@ -144,7 +118,7 @@ def update_network_interface(
     operation_id = interface.host.operation_id
     changes = payload.model_dump(exclude_unset=True)
     if changes.get("network_id") is not None:
-        _require_matching_network(db, changes["network_id"], operation_id, interface.ip_address)
+        require_matching_network(db, changes["network_id"], operation_id, interface.ip_address)
     changed = apply_changes(interface, changes)
     if changed:
         record_event(

@@ -33,6 +33,10 @@ def require_access(
     if grant is None:
         raise _unauthorised("This session has ended. Sign in again.")
     db.info[ACTOR] = "operator" if grant.kind == GrantKind.SESSION.value else f"token: {grant.label}"
+    # Kept as it was read: signing out at the same moment deletes the row, and
+    # looking at the grant after that must not fail.
+    db.flush()
+    db.expunge(grant)
     # Released now, so noting its use never holds up another request.
     db.commit()
     return grant

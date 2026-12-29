@@ -20,15 +20,13 @@ from app.ingest.review import (
 )
 from app.models.host import Host
 from app.models.network import Network
-from app.models.provenance import EntityType, Observation, ReviewStatus
-from app.models.routing import RoutingEntry
+from app.models.provenance import EntityType, Observation
 from app.schemas.host import HostRead
 from app.schemas.network import NetworkRead
 from app.schemas.provenance import (
     MergeRequest,
     ObservationRead,
     ReviewRequest,
-    RoutingEntryRead,
     SettleRequest,
 )
 
@@ -59,21 +57,6 @@ def settle(
     except ReviewError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     return ObservationRead.model_validate(observation)
-
-
-@router.get("/routing-entries", response_model=list[RoutingEntryRead])
-def list_routing_entries(
-    operation_id: uuid.UUID, include_rejected: bool = False, db: Session = Depends(get_db, scope="function")
-) -> list[RoutingEntryRead]:
-    stmt = (
-        select(RoutingEntry)
-        .join(Host, RoutingEntry.host_id == Host.id)
-        .where(Host.operation_id == operation_id)
-        .order_by(RoutingEntry.created_at, RoutingEntry.id)
-    )
-    if not include_rejected:
-        stmt = stmt.where(RoutingEntry.review_status != ReviewStatus.REJECTED)
-    return [RoutingEntryRead.model_validate(item) for item in db.scalars(stmt)]
 
 
 @router.post("/review")

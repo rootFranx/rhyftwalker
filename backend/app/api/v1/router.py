@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends
 
 from app.api.v1 import (
     access,
+    alerts,
     dependencies,
     discovery,
     events,
@@ -14,6 +15,7 @@ from app.api.v1 import (
     provenance,
     records,
     routes,
+    routing_entries,
     tunnels,
 )
 
@@ -25,8 +27,10 @@ for module in (
     tunnels,
     dependencies,
     records,
+    routing_entries,
     routes,
     events,
+    alerts,
     provenance,
     discovery,
     integrations,

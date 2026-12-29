@@ -30,7 +30,7 @@ CONFIRMABLE: dict[type, tuple[str, ...]] = {
     NetworkInterface: ("network_id", "interface_name", "mac_address"),
     Tunnel: ("source_host_id", "target_host_id", "tunnel_type", "listener_port", "listener_protocol",
              "listener_address", "forwards_to"),  # fmt: skip
-    RoutingEntry: ("gateway", "interface_name", "metric", "network_id", "tunnel_id"),
+    RoutingEntry: ("gateway", "interface_name", "metric", "network_id", "tunnel_id", "protocol"),
 }
 
 
@@ -229,6 +229,7 @@ def merge_hosts(session: Session, keep: Host, duplicate: Host) -> None:
         select(Integration).where(Integration.host_id == duplicate.id)
     ):
         integration.host_id = keep.id
+    keep.is_important = keep.is_important or duplicate.is_important
     if keep.observed_name is None:
         keep.observed_name = duplicate.observed_name
     session.flush()

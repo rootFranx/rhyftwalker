@@ -1,13 +1,16 @@
-import { useState } from "react";
-import type { StateReportResult } from "../../api/types";
+import { useState, type ReactNode } from "react";
+import type { RoutingEntry, StateReportResult, Tunnel } from "../../api/types";
 import { StateMark, Time } from "../../components/common";
 import { Field, useHostOptions } from "../../components/form";
 import { hostName, networkName, tunnelEnds, tunnelKind, words } from "../../graph/names";
+import type { FormValues } from "../../state/recorder";
 import { useWorkspace } from "../../state/workspace";
 import { RecordForm, text } from "./RecordForm";
 
 interface FormProps {
   onSaved: () => void;
+  /** Fills fields in, by name. Every one can still be changed. */
+  values?: FormValues;
 }
 
 const ROLES = ["operator", "pivot", "target", "unknown"];
@@ -33,7 +36,26 @@ function EvidenceField({ value = "manual" }: { value?: string }) {
   );
 }
 
-export function HostForm({ id, onSaved }: FormProps & { id?: string }) {
+function NetworkOptions() {
+  const { networks } = useWorkspace();
+  return networks.map((network) => (
+    <option key={network.id} value={network.id}>
+      {networkName(network)}
+    </option>
+  ));
+}
+
+function HostOptions({ except }: { except?: string }) {
+  return useHostOptions()
+    .filter((option) => option.value !== except)
+    .map((option) => (
+      <option key={option.value} value={option.value}>
+        {option.label}
+      </option>
+    ));
+}
+
+export function HostForm({ id, values = {}, onSaved }: FormProps & { id?: string }) {
   const { operation, hostById } = useWorkspace();
   const host = id ? hostById.get(id) : undefined;
   return (
@@ -44,25 +66,64 @@ export function HostForm({ id, onSaved }: FormProps & { id?: string }) {
         const body = {
           hostname: text(form, "hostname"),
           primary_role: text(form, "primary_role"),
+          is_important: form.has("is_important"),
           evidence_source: text(form, "evidence_source"),
         };
         return host
           ? { method: "PATCH", path: `/hosts/${host.id}`, body }
-          : { method: "POST", path: "/hosts", body: { ...body, operation_id: operation.id } };
+          : {
+              method: "POST",
+              path: "/hosts",
+              body: {
+                ...body,
+                operation_id: operation.id,
+                ...(text(form, "ip_address") && {
+                  ip_address: text(form, "ip_address"),
+                  network_id: text(form, "network_id"),
+                  interface_name: text(form, "interface_name"),
+                }),
+              },
+            };
       }}
     >
       <Field label="Hostname" hint="Leave empty if you have not identified it yet.">
         {(field) => (
-          <input {...field} name="hostname" className="field font-mono" defaultValue={host?.hostname ?? ""} maxLength={255} />
+          <input {...field} name="hostname" className="field font-mono" defaultValue={values.hostname ?? host?.hostname ?? ""} maxLength={255} />
         )}
       </Field>
       <Field label="Role">
         {(field) => (
-          <select {...field} name="primary_role" className="field" defaultValue={host?.primary_role ?? "unknown"}>
+          <select {...field} name="primary_role" className="field" defaultValue={values.primary_role ?? host?.primary_role ?? "unknown"}>
             <Options values={ROLES} />
           </select>
         )}
       </Field>
+      {!host && (
+        <>
+          <Field label="IP address" hint="Its first address, if you know one. More can be added later.">
+            {(field) => (
+              <input {...field} name="ip_address" className="field font-mono" placeholder="10.10.20.5" defaultValue={values.ip_address} />
+            )}
+          </Field>
+          <Field label="Network" hint="Where that address is. It must fall inside the range.">
+            {(field) => (
+              <select {...field} name="network_id" className="field" defaultValue={values.network_id ?? ""}>
+                <option value="">Not placed on a network</option>
+                <NetworkOptions />
+              </select>
+            )}
+          </Field>
+        </>
+      )}
+      <label className="flex items-start gap-2.5">
+        <input type="checkbox" name="is_important" className="mt-0.5 size-4 shrink-0 accent-ember" defaultChecked={host?.is_important} />
+        <span>
+          Important
+          <span className="muted block text-xs leading-relaxed">
+            Raises an alert when no recorded route leads to it from a host with the operator role.
+          </span>
+        </span>
+      </label>
       <EvidenceField value={host?.evidence_source} />
     </RecordForm>
   );
@@ -119,14 +180,8 @@ export function NetworkForm({ id, onSaved }: FormProps & { id?: string }) {
   );
 }
 
-export function InterfaceForm({
-  id,
-  hostId,
-  networkId,
-  onSaved,
-}: FormProps & { id?: string; hostId?: string; networkId?: string }) {
-  const { interfaces, networks, hostById } = useWorkspace();
-  const hostOptions = useHostOptions();
+export function InterfaceForm({ id, values = {}, onSaved }: FormProps & { id?: string }) {
+  const { interfaces, hostById } = useWorkspace();
   const existing = interfaces.find((item) => item.id === id);
   return (
     <RecordForm
@@ -155,19 +210,15 @@ export function InterfaceForm({
         <>
           <Field label="Host">
             {(field) => (
-              <select {...field} name="host_id" className="field" defaultValue={hostId ?? ""} required>
+              <select {...field} name="host_id" className="field" defaultValue={values.host_id ?? ""} required>
                 <option value="">Choose a host</option>
-                {hostOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
+                <HostOptions />
               </select>
             )}
           </Field>
           <Field label="IP address">
             {(field) => (
-              <input {...field} name="ip_address" className="field font-mono" placeholder="10.10.20.5" required />
+              <input {...field} name="ip_address" className="field font-mono" placeholder="10.10.20.5" defaultValue={values.ip_address} required />
             )}
           </Field>
         </>
@@ -178,14 +229,10 @@ export function InterfaceForm({
             {...field}
             name="network_id"
             className="field"
-            defaultValue={existing?.network_id ?? networkId ?? ""}
+            defaultValue={values.network_id ?? existing?.network_id ?? ""}
           >
             <option value="">Not placed on a network</option>
-            {networks.map((network) => (
-              <option key={network.id} value={network.id}>
-                {networkName(network)}
-              </option>
-            ))}
+            <NetworkOptions />
           </select>
         )}
       </Field>
@@ -196,7 +243,7 @@ export function InterfaceForm({
             name="interface_name"
             className="field font-mono"
             placeholder="eth0"
-            defaultValue={existing?.interface_name ?? ""}
+            defaultValue={values.interface_name ?? existing?.interface_name ?? ""}
             maxLength={100}
           />
         )}
@@ -205,11 +252,13 @@ export function InterfaceForm({
   );
 }
 
-export function TunnelForm({ id, sourceId, onSaved }: FormProps & { id?: string; sourceId?: string }) {
+export function TunnelForm({ id, values = {}, onSaved }: FormProps & { id?: string }) {
   const { operation, tunnelById, hostById } = useWorkspace();
-  const hostOptions = useHostOptions();
   const tunnel = id ? tunnelById.get(id) : undefined;
-  const [type, setType] = useState<string>(tunnel?.tunnel_type ?? TUNNEL_TYPES[0]);
+  const [type, setType] = useState(String(values.tunnel_type ?? tunnel?.tunnel_type ?? TUNNEL_TYPES[0]));
+  const [source, setSource] = useState(String(values.source_host_id ?? tunnel?.source_host_id ?? ""));
+  // The tool that reported it knows better which tool it is.
+  const reported = tunnel !== undefined && tunnel.last_observed_at !== null;
   const single = type === "port_forward" || type === "reverse_tunnel";
   return (
     <RecordForm
@@ -218,6 +267,9 @@ export function TunnelForm({ id, sourceId, onSaved }: FormProps & { id?: string;
       request={(form) => {
         const port = text(form, "listener_port");
         const body = {
+          source_host_id: text(form, "source_host_id"),
+          tunnel_type: text(form, "tunnel_type"),
+          ...(!reported && { technology: text(form, "technology") }),
           target_host_id: text(form, "target_host_id"),
           listener_port: port === null ? null : Number(port),
           listener_protocol: text(form, "listener_protocol"),
@@ -230,63 +282,48 @@ export function TunnelForm({ id, sourceId, onSaved }: FormProps & { id?: string;
           : {
               method: "POST",
               path: "/tunnels",
-              body: {
-                ...body,
-                operation_id: operation.id,
-                source_host_id: text(form, "source_host_id"),
-                tunnel_type: text(form, "tunnel_type"),
-                technology: text(form, "technology"),
-              },
+              body: { ...body, operation_id: operation.id },
             };
       }}
     >
-      {tunnel ? (
+      {tunnel && (
         <p>
           {tunnelEnds(tunnel, hostById)} <span className="muted font-mono text-xs">{tunnelKind(tunnel)}</span>
         </p>
-      ) : (
-        <>
-          <Field label="Source host">
-            {(field) => (
-              <select {...field} name="source_host_id" className="field" defaultValue={sourceId ?? ""} required>
-                <option value="">Choose a host</option>
-                {hostOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
-          <div className="grid grid-cols-2 gap-4">
-            <Field label="Technology">
-              {(field) => (
-                <select {...field} name="technology" className="field" defaultValue="manual">
-                  <Options values={TECHNOLOGIES} />
-                </select>
-              )}
-            </Field>
-            <Field label="Type">
-              {(field) => (
-                <select {...field} name="tunnel_type" className="field" value={type} onChange={(e) => setType(e.target.value)}>
-                  <Options values={TUNNEL_TYPES} />
-                </select>
-              )}
-            </Field>
-          </div>
-        </>
       )}
+      <Field label="Source host">
+        {(field) => (
+          <select {...field} name="source_host_id" className="field" value={source} onChange={(e) => setSource(e.target.value)} required>
+            <option value="">Choose a host</option>
+            <HostOptions />
+          </select>
+        )}
+      </Field>
+      <div className="grid grid-cols-2 gap-4">
+        <Field label="Technology">
+          {(field) => (
+            <select {...field} name="technology" className="field" defaultValue={values.technology ?? tunnel?.technology ?? "manual"} disabled={reported}>
+              <Options values={TECHNOLOGIES} />
+            </select>
+          )}
+        </Field>
+        <Field label="Type">
+          {(field) => (
+            <select {...field} name="tunnel_type" className="field" value={type} onChange={(e) => setType(e.target.value)}>
+              <Options values={TUNNEL_TYPES} />
+            </select>
+          )}
+        </Field>
+      </div>
+      <p className="muted text-xs leading-relaxed">
+        A Ligolo-ng agent’s own tunnel is ligolo, other. It carries whatever is routed into it, so record the route on the
+        source host too.
+      </p>
       <Field label="Target host" hint="A tunnel with no target is a listener. Routes cannot cross it.">
         {(field) => (
-          <select {...field} name="target_host_id" className="field" defaultValue={tunnel?.target_host_id ?? ""}>
+          <select {...field} name="target_host_id" className="field" defaultValue={values.target_host_id ?? tunnel?.target_host_id ?? ""}>
             <option value="">No target, listener only</option>
-            {hostOptions
-              .filter((option) => option.value !== tunnel?.source_host_id)
-              .map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
+            <HostOptions except={source} />
           </select>
         )}
       </Field>
@@ -300,7 +337,7 @@ export function TunnelForm({ id, sourceId, onSaved }: FormProps & { id?: string;
               min={1}
               max={65535}
               className="field font-mono"
-              defaultValue={tunnel?.listener_port ?? ""}
+              defaultValue={values.listener_port ?? tunnel?.listener_port ?? ""}
             />
           )}
         </Field>
@@ -325,7 +362,7 @@ export function TunnelForm({ id, sourceId, onSaved }: FormProps & { id?: string;
       {single && (
         <Field label="Leads to" hint="Address and port as the target host sees them. A route can only use this one port.">
           {(field) => (
-            <input {...field} name="forwards_to" className="field font-mono" placeholder="10.5.0.20:443" maxLength={255} defaultValue={tunnel?.forwards_to ?? ""} />
+            <input {...field} name="forwards_to" className="field font-mono" placeholder="10.5.0.20:443" maxLength={255} defaultValue={values.forwards_to ?? tunnel?.forwards_to ?? ""} />
           )}
         </Field>
       )}
@@ -404,7 +441,7 @@ export function TunnelStateForm({ id, onSaved }: FormProps & { id: string }) {
   );
 }
 
-export function DependencyForm({ id, dependentId, onSaved }: FormProps & { id?: string; dependentId?: string }) {
+export function DependencyForm({ id, values = {}, onSaved }: FormProps & { id?: string }) {
   const { tunnels, hostById, dependencies } = useWorkspace();
   const existing = dependencies.find((item) => item.id === id);
   const options = tunnels.map((tunnel) => (
@@ -428,7 +465,7 @@ export function DependencyForm({ id, dependentId, onSaved }: FormProps & { id?: 
     >
       <Field label="This tunnel">
         {(field) => (
-          <select {...field} name="dependent_tunnel_id" className="field" defaultValue={existing?.dependent_tunnel_id ?? dependentId ?? ""} required>
+          <select {...field} name="dependent_tunnel_id" className="field" defaultValue={existing?.dependent_tunnel_id ?? values.dependent_tunnel_id ?? ""} required>
             <option value="">Choose a tunnel</option>
             {options}
           </select>
@@ -451,6 +488,148 @@ export function DependencyForm({ id, dependentId, onSaved }: FormProps & { id?: 
           </select>
         )}
       </Field>
+    </RecordForm>
+  );
+}
+
+/** Only the tunnel of a Ligolo-ng agent takes routes, and one nobody has described. The backend decides. */
+const forwardsOnePort = (tunnel: Tunnel) => tunnel.tunnel_type === "port_forward" || tunnel.tunnel_type === "reverse_tunnel";
+
+type Way = "gateway" | "tunnel" | "interface";
+const WAYS: [Way, string][] = [
+  ["gateway", "To a gateway"],
+  ["tunnel", "Into a tunnel"],
+  ["interface", "Out of an interface"],
+];
+const wayOf = (route: Partial<RoutingEntry>): Way => (route.tunnel_id ? "tunnel" : route.interface_name && !route.gateway ? "interface" : "gateway");
+
+export function RouteForm({ id, values = {}, onSaved }: FormProps & { id?: string }) {
+  const { routes, networkById, hostById, tunnels } = useWorkspace();
+  const existing = routes.find((route) => route.id === id);
+  const start = { ...existing, ...values } as Partial<RoutingEntry>;
+  const [host, setHost] = useState(start.host_id ?? "");
+  const [way, setWay] = useState<Way>(wayOf(start));
+  const [network, setNetwork] = useState(start.network_id ?? "");
+  const [destination, setDestination] = useState(start.destination ?? networkById.get(start.network_id ?? "")?.cidr ?? "");
+  // A source goes on reporting it by its destination.
+  const reported = existing !== undefined && existing.last_observed_at !== null;
+  if (id && !existing) return <p>This route is no longer recorded.</p>;
+
+  const from = tunnels.filter((tunnel) => tunnel.source_host_id === host && !forwardsOnePort(tunnel));
+  const choose = (value: string) => {
+    setNetwork(value);
+    const range = networkById.get(value)?.cidr;
+    if (range && !destination && !reported) setDestination(range);
+  };
+  let goes: ReactNode = null;
+  if (way === "gateway")
+    goes = (
+      <Field label="Gateway" hint="The next machine, as this host addresses it.">
+        {(field) => <input {...field} name="gateway" className="field font-mono" placeholder="10.10.0.1" defaultValue={start.gateway ?? ""} required />}
+      </Field>
+    );
+  if (way === "tunnel")
+    goes = (
+      <Field label="Tunnel" hint={host && from.length === 0 ? "No tunnel that could carry a route starts at this host." : "Tunnels that start at this host."}>
+        {(field) => (
+          <select {...field} key={host} name="tunnel_id" className="field" defaultValue={start.tunnel_id ?? ""} required>
+            <option value="">Choose a tunnel</option>
+            {from.map((tunnel) => (
+              <option key={tunnel.id} value={tunnel.id}>
+                {tunnelEnds(tunnel, hostById)}, {tunnelKind(tunnel)}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+    );
+  return (
+    <RecordForm
+      submitLabel={existing ? "Save route" : "Record route"}
+      onSaved={onSaved}
+      request={(form) => {
+        const metric = text(form, "metric");
+        const body = {
+          ...(!reported && { destination: destination.trim() }),
+          gateway: way === "gateway" ? text(form, "gateway") : null,
+          tunnel_id: way === "tunnel" ? text(form, "tunnel_id") : null,
+          interface_name: text(form, "interface_name"),
+          metric: metric === null ? null : Number(metric),
+          network_id: network || null,
+          protocol: text(form, "protocol"),
+          evidence_source: text(form, "evidence_source"),
+        };
+        return existing
+          ? { method: "PATCH", path: `/routing-entries/${existing.id}`, body }
+          : { method: "POST", path: "/routing-entries", body: { ...body, host_id: host } };
+      }}
+    >
+      <p className="muted leading-relaxed">One line of a host’s routing table: where it sends traffic for a range.</p>
+      {existing ? (
+        <p>On {hostName(hostById.get(existing.host_id))}</p>
+      ) : (
+        <Field label="On host">
+          {(field) => (
+            <select {...field} name="host_id" className="field" value={host} onChange={(e) => setHost(e.target.value)} required>
+              <option value="">Choose a host</option>
+              <HostOptions />
+            </select>
+          )}
+        </Field>
+      )}
+      <Field label="Leads to network" hint="The recorded network you mean. It matters where a range exists more than once.">
+        {(field) => (
+          <select {...field} name="network_id" className="field" value={network} onChange={(e) => choose(e.target.value)}>
+            <option value="">Not linked to a network</option>
+            <NetworkOptions />
+          </select>
+        )}
+      </Field>
+      {reported ? (
+        <p>
+          <span className="font-mono">{existing.destination}</span>{" "}
+          <span className="muted">The destination is fixed, because a source reported it.</span>
+        </p>
+      ) : (
+        <Field label="Destination" hint="A range, a single address, or “default”.">
+          {(field) => (
+            <input {...field} name="destination" className="field font-mono" placeholder="10.5.0.0/24" value={destination} onChange={(e) => setDestination(e.target.value)} maxLength={64} required />
+          )}
+        </Field>
+      )}
+      <Field label="Goes">
+        {(field) => (
+          <select {...field} className="field" value={way} onChange={(e) => setWay(e.target.value as Way)}>
+            {WAYS.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      {goes}
+      <div className="grid grid-cols-2 gap-4">
+        <Field label="Interface name">
+          {(field) => (
+            <input {...field} name="interface_name" className="field font-mono" placeholder={way === "tunnel" ? "ligolo" : "eth0"} maxLength={100} defaultValue={start.interface_name ?? ""} required={way === "interface"} />
+          )}
+        </Field>
+        <Field label="Metric">
+          {(field) => <input {...field} name="metric" type="number" min={0} max={4294967295} className="field font-mono" placeholder="none" defaultValue={start.metric ?? ""} />}
+        </Field>
+      </div>
+      <p className="muted text-xs leading-relaxed">Of routes to the same range, the one with the lowest metric is used.</p>
+      <Field label="Lets through" hint="Only if a filter or the tool passes just one of them on this way.">
+        {(field) => (
+          <select {...field} name="protocol" className="field" defaultValue={start.protocol ?? ""}>
+            <option value="">Everything</option>
+            <option value="tcp">TCP only</option>
+            <option value="udp">UDP only</option>
+          </select>
+        )}
+      </Field>
+      <EvidenceField value={existing?.evidence_source} />
     </RecordForm>
   );
 }

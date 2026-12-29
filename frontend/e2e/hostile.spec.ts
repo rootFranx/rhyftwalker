@@ -11,13 +11,13 @@ async function hostilePage(page: Page, origin: string) {
 }
 
 for (const origin of ["http://attacker.example", "http://localhost:9999"]) {
-  test(`a page on ${origin} can neither read nor change anything`, async ({ page, request, errors }) => {
+  test(`a page on ${origin} can neither read nor change anything`, async ({ page, request, lab, errors }) => {
     const name = `forged from ${origin}`;
     const answers: number[] = [];
     page.on("response", (response) => response.url().startsWith(LOCAL_API) && answers.push(response.status()));
     await hostilePage(page, origin);
     const read = await page.evaluate(
-      async ([api, body, stolen]) => {
+      async ([api, body, stolen, operation]) => {
         const attempt = (path: string, init?: RequestInit) =>
           fetch(`${api}${path}`, init).then(async (r) => `${r.type}:${await r.text()}`, () => "blocked");
         const element = (tag: "img" | "script" | "iframe", src: string) =>
@@ -36,6 +36,15 @@ for (const origin of ["http://attacker.example", "http://localhost:9999"]) {
           await attempt("/operations", { method: "POST", headers: { "Content-Type": "application/json" }, body }),
           // Even one that had got hold of a token.
           await attempt("/operations", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${stolen}` }, body }),
+          // The live feed is a plain GET, which a page may send anywhere.
+          await attempt(`/events/stream?operation_id=${operation}`),
+          await attempt(`/events/stream?operation_id=${operation}`, { mode: "no-cors", credentials: "include" }),
+          await attempt(`/events/stream?operation_id=${operation}`, { headers: { Authorization: `Bearer ${stolen}` } }),
+          await new Promise<string>((done) => {
+            const source = new EventSource(`${api}/events/stream?operation_id=${operation}`, { withCredentials: true });
+            source.onopen = source.onmessage = () => done("open");
+            source.onerror = () => (source.close(), done("blocked"));
+          }),
           await attempt("/session", { method: "POST", body: JSON.stringify({ code: "guess" }) }),
         ];
         await element("img", `${api}/operations`);
@@ -46,9 +55,9 @@ for (const origin of ["http://attacker.example", "http://localhost:9999"]) {
           try { return f.contentDocument?.body?.innerText ?? null; } catch { return null; }
         }) };
       },
-      [LOCAL_API, JSON.stringify({ name }), token] as const,
+      [LOCAL_API, JSON.stringify({ name }), token, lab.op] as const,
     );
-    expect(read.results).toEqual(Array(7).fill("blocked"));
+    expect(read.results).toEqual(Array(11).fill("blocked"));
     expect(read.storage).toBe(0);
     expect(read.frames).toEqual([null, null]);
 
